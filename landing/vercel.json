@@ -61,22 +61,22 @@
     },
     {
       "source": "/download/windows",
-      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.0/VeilAssistSetup1.0.0.exe",
+      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.1/VeilAssistSetup1.0.1.exe",
       "permanent": false
     },
     {
       "source": "/download/beta",
-      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.0/VeilAssistSetup1.0.0.exe",
+      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.1/VeilAssistSetup1.0.1.exe",
       "permanent": false
     },
     {
       "source": "/download/portable",
-      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.0/VeilAssist1.0.0.exe",
+      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.1/VeilAssist1.0.1.exe",
       "permanent": false
     },
     {
       "source": "/download/checksums",
-      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.0/SHA256SUMS.txt",
+      "destination": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.1/SHA256SUMS.txt",
       "permanent": false
     },
     {
