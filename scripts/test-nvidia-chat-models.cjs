@@ -147,8 +147,9 @@ test('model pick: ordinary asks stay on the fast default, screen-led asks get th
     const pick = pickNvidiaAskModel({ model: D, ...input })
     assert.equal(pick.screenModel, true)
     assert.equal(pick.model, NVIDIA_SCREEN_MODELS[0])
-    assert.ok(isReasoningNvidiaModel(pick.model))
-    assert.equal(pick.fallbacks[pick.fallbacks.length - 1], D, 'the fast default is the last resort')
+    assert.equal(pick.model, D, 'screen-led asks start on the fast default')
+    assert.ok(!isReasoningNvidiaModel(pick.model))
+    assert.ok(pick.fallbacks.some(isReasoningNvidiaModel), 'reasoning model remains in the fallback chain')
     assert.ok([pick.model, ...pick.fallbacks].every((id) => !isDeprecatedNvidiaChatModel(id) && isMultimodalChatModel('nvidia', id)))
     assert.equal(new Set([pick.model, ...pick.fallbacks]).size, pick.fallbacks.length + 1, 'no duplicates')
   }
@@ -169,10 +170,12 @@ test('model pick: ordinary asks stay on the fast default, screen-led asks get th
 test('main wires the pick into the Ask path (model, fallbacks and first-token timeout all follow it)', () => {
   const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main', 'index.js'), 'utf8')
   assert.match(main, /pickNvidiaAskModel\(\{[\s\S]{0,260}screenOnly: screenOnlyAsk/)
-  assert.match(main, /const askModel = nvidiaPick \? nvidiaPick\.model : model/)
+  assert.match(main, /let askModel = nvidiaPick \? nvidiaPick\.model : model/)
   assert.match(main, /\.filter\(\(id\) => id !== askModel && isMultimodalChatModel\('nvidia', id\)\)/)
   assert.match(main, /model: askModel,\s*\n\s*maxTokens,/)
-  assert.match(main, /isReasoningNvidiaModel\(askModel\) \? 20000 : 3500/)
+  // First-token window: a text-only follow-up fails over after 4 s; otherwise a reasoning-class NVIDIA model gets the
+  // long 20 s window (it thinks before its first visible token) and every other model keeps 3.5 s.
+  assert.match(main, /followUpOwnsTurn\s*\?\s*4000\s*:\s*provider === 'nvidia' && isReasoningNvidiaModel\(askModel\)\s*\?\s*20000\s*:\s*3500/)
 })
 
 test('reasoning-class models get thinking ON and a budget that leaves room for the answer', () => {

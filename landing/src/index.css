@@ -1401,21 +1401,21 @@ code {
   }
 }
 
-/* —— Cluely-style home (layout + light marketing sections) —— */
+/* —— Marketing home (layout + light sections) —— */
 
-.hero--cluely {
+.hero--home {
   max-width: 720px;
   margin: 0 auto;
   padding: 3.5rem 1.5rem 2.5rem;
   text-align: center;
 }
 
-.hero-cluely-inner {
+.hero-home-inner {
   max-width: 640px;
   margin: 0 auto;
 }
 
-.hero-cluely-title {
+.hero-home-title {
   font-family: var(--font-display);
   font-weight: 800;
   font-size: clamp(2.4rem, 6vw, 3.75rem);
@@ -1425,7 +1425,7 @@ code {
   color: var(--text);
 }
 
-.hero-cluely-title__accent {
+.hero-home-title__accent {
   display: block;
   background: var(--gradient);
   -webkit-background-clip: text;
@@ -1433,7 +1433,7 @@ code {
   color: transparent;
 }
 
-.hero-cluely-rule {
+.hero-home-rule {
   border: none;
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--border), transparent);
@@ -1441,7 +1441,7 @@ code {
   max-width: 120px;
 }
 
-.hero-cluely-sub {
+.hero-home-sub {
   font-size: 1.2rem;
   line-height: 1.55;
   color: var(--muted);
@@ -1451,12 +1451,12 @@ code {
   margin-right: auto;
 }
 
-.hero-cluely-sub strong {
+.hero-home-sub strong {
   color: var(--text);
   font-weight: 600;
 }
 
-.hero-cluely-cta {
+.hero-home-cta {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
@@ -1465,7 +1465,7 @@ code {
 }
 
 /* Download block — direct GitHub asset links only (no JS navigation) */
-.hero-cluely-download {
+.hero-home-download {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1545,7 +1545,7 @@ code {
   opacity: 0.6;
 }
 
-.btn-cluely-primary {
+.btn-home-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1559,13 +1559,13 @@ code {
   text-decoration: none !important;
   transition: transform 0.15s, background 0.15s;
 }
-.btn-cluely-primary:hover {
+.btn-home-primary:hover {
   transform: translateY(-1px);
   background: #27272a;
   border-color: #27272a;
 }
 
-.btn-cluely-secondary {
+.btn-home-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1579,41 +1579,41 @@ code {
   text-decoration: none !important;
   transition: border-color 0.15s, background 0.15s;
 }
-.btn-cluely-secondary:hover {
+.btn-home-secondary:hover {
   border-color: #a1a1aa;
   background: rgba(0, 0, 0, 0.02);
 }
 
-.hero-cluely-meta {
+.hero-home-meta {
   margin: 1.5rem 0 0;
   font-size: 0.88rem;
   color: var(--muted);
 }
 
-.cluely-demo {
+.home-demo {
   background: #ebebea;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   padding: 3rem 1.5rem;
 }
 
-.cluely-demo__wrap {
+.home-demo__wrap {
   max-width: 640px;
   margin: 0 auto;
 }
 
-.cluely-demo__block {
+.home-demo__block {
   margin-bottom: 2rem;
 }
 
-.cluely-demo__prompt {
+.home-demo__prompt {
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--text);
   margin: 0 0 0.65rem;
 }
 
-.cluely-demo__quote {
+.home-demo__quote {
   margin: 0;
   padding: 1rem 1.15rem;
   background: var(--surface);
@@ -1626,7 +1626,7 @@ code {
   white-space: pre-wrap;
 }
 
-.cluely-demo__label {
+.home-demo__label {
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -1635,26 +1635,26 @@ code {
   margin: 2rem 0 0.35rem;
 }
 
-.cluely-demo__hint {
+.home-demo__hint {
   margin: 0;
   font-size: 0.92rem;
   color: var(--muted);
   line-height: 1.5;
 }
 
-.section-cluely {
+.section-home {
   text-align: center;
   padding-top: 4rem;
   padding-bottom: 4rem;
 }
 
-.section-cluely--soft {
+.section-home--soft {
   background: #f0f0ef;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
 
-.section-cluely-title {
+.section-home-title {
   font-family: var(--font-display);
   font-weight: 800;
   font-size: clamp(1.75rem, 3.5vw, 2.35rem);
@@ -1664,11 +1664,11 @@ code {
   color: var(--text);
 }
 
-.section-cluely-title--left {
+.section-home-title--left {
   text-align: left;
 }
 
-.section-cluely-lead {
+.section-home-lead {
   font-size: 1.05rem;
   color: var(--muted);
   max-width: 520px;
@@ -1676,7 +1676,7 @@ code {
   line-height: 1.55;
 }
 
-.section-cluely-lead--left {
+.section-home-lead--left {
   margin-left: 0;
   margin-right: 0;
   max-width: 36rem;
@@ -1732,7 +1732,7 @@ code {
   line-height: 1.5;
 }
 
-.cluely-steps {
+.home-steps {
   display: grid;
   gap: 2rem;
   max-width: 960px;
@@ -1741,13 +1741,13 @@ code {
 }
 
 @media (min-width: 768px) {
-  .cluely-steps {
+  .home-steps {
     grid-template-columns: repeat(3, 1fr);
     gap: 2.5rem;
   }
 }
 
-.cluely-step__num {
+.home-step__num {
   display: block;
   font-family: var(--font-display);
   font-weight: 800;
@@ -1761,14 +1761,14 @@ code {
   margin-bottom: 0.65rem;
 }
 
-.cluely-step__title {
+.home-step__title {
   font-family: var(--font-display);
   font-size: 1.05rem;
   font-weight: 700;
   margin: 0 0 0.45rem;
 }
 
-.cluely-step__desc {
+.home-step__desc {
   margin: 0;
   font-size: 0.9rem;
   color: var(--muted);
@@ -1826,13 +1826,13 @@ code {
   font-weight: 500;
 }
 
-.compare--cluely {
+.compare--home {
   max-width: 900px;
   margin: 0 auto;
   text-align: left;
 }
 
-.compare--cluely .compare__col--plain {
+.compare--home .compare__col--plain {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -1840,7 +1840,7 @@ code {
   box-shadow: var(--shadow-sm);
 }
 
-.compare--cluely .compare__col--emph {
+.compare--home .compare__col--emph {
   background: var(--surface);
   border: 1px solid rgba(37, 99, 235, 0.22);
   border-radius: 16px;
@@ -1848,16 +1848,16 @@ code {
   box-shadow: var(--shadow-md);
 }
 
-.two-col--cluely {
+.two-col--home {
   text-align: left;
 }
 
-.two-col--cluely .section-cluely-title,
-.two-col--cluely .section-cluely-lead {
+.two-col--home .section-home-title,
+.two-col--home .section-home-lead {
   text-align: left;
 }
 
-.panel-cluely {
+.panel-home {
   padding: 1.5rem 1.35rem;
   border-radius: 16px;
   background: var(--surface);
@@ -1865,37 +1865,37 @@ code {
   box-shadow: var(--shadow-sm);
 }
 
-.panel-cluely h3 {
+.panel-home h3 {
   margin: 0 0 1rem;
   font-size: 1rem;
   font-weight: 700;
 }
 
-.checklist--cluely {
+.checklist--home {
   text-align: left;
 }
 
-.list-inline--cluely {
+.list-inline--home {
   justify-content: center;
 }
 
-.section-cluely-faq {
+.section-home-faq {
   text-align: left;
 }
 
-.section-cluely-faq .section-cluely-title {
+.section-home-faq .section-home-title {
   text-align: center;
   margin-bottom: 1.5rem;
 }
 
-.cluely-stats {
+.home-stats {
   padding: 3.5rem 1.5rem;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
-.cluely-stats__grid {
+.home-stats__grid {
   max-width: 1000px;
   margin: 0 auto;
   display: grid;
@@ -1905,12 +1905,12 @@ code {
 }
 
 @media (min-width: 768px) {
-  .cluely-stats__grid {
+  .home-stats__grid {
     grid-template-columns: repeat(3, 1fr);
   }
 }
 
-.cluely-stat__n {
+.home-stat__n {
   display: block;
   font-family: var(--font-display);
   font-weight: 800;
@@ -1923,7 +1923,7 @@ code {
   color: transparent;
 }
 
-.cluely-stat__k {
+.home-stat__k {
   display: block;
   font-weight: 700;
   font-size: 0.95rem;
@@ -1931,7 +1931,7 @@ code {
   color: var(--text);
 }
 
-.cluely-stat__p {
+.home-stat__p {
   margin: 0.5rem 0 0;
   font-size: 0.88rem;
   color: var(--muted);
@@ -1941,21 +1941,21 @@ code {
   margin-right: auto;
 }
 
-.cta-band--cluely {
+.cta-band--home {
   background: #0a0a0a;
   border-top: none;
   margin-top: 0;
 }
 
-.cta-band--cluely .cta-band__title {
+.cta-band--home .cta-band__title {
   color: #fafafa;
 }
 
-.cta-band--cluely .cta-band__sub {
+.cta-band--home .cta-band__sub {
   color: #a1a1aa;
 }
 
-.btn-cluely-inverse {
+.btn-home-inverse {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1969,12 +1969,12 @@ code {
   text-decoration: none !important;
   transition: transform 0.15s, background 0.15s;
 }
-.btn-cluely-inverse:hover {
+.btn-home-inverse:hover {
   transform: translateY(-1px);
   background: #f4f4f5;
 }
 
-.btn-cluely-ghost {
+.btn-home-ghost {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1987,7 +1987,7 @@ code {
   border: 1px solid rgba(255, 255, 255, 0.35);
   text-decoration: none !important;
 }
-.btn-cluely-ghost:hover {
+.btn-home-ghost:hover {
   border-color: rgba(255, 255, 255, 0.55);
   background: rgba(255, 255, 255, 0.06);
 }
@@ -2530,7 +2530,7 @@ body.marketing-dark .marketing-blob--violet {
   background: rgba(99, 102, 241, 0.28);
 }
 
-/* ═══ VeilAssist marketing (Cluely layout · settings/overlay palette) ═══ */
+/* ═══ VeilAssist marketing (settings/overlay palette) ═══ */
 body.va-marketing {
   --va-bg: #0c0c0e;
   --va-bg-elevated: #141416;

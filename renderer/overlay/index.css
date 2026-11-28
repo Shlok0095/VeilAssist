@@ -195,33 +195,38 @@ html, body {
   contain: layout style;
 }
 
+/* The panel owns its height (useOverlayHeightEngine); the window is only ever at least as tall. */
 .crystal-chrome--expanded {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
 }
 
 .crystal-chrome-body {
   display: flex;
   flex-direction: column;
   width: 100%;
-  min-height: 0;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   gap: 8px;
 }
 
+/* The panel's width animates between its resting and wide values inside a window that is already wide enough for both. */
+.crystal-panel-shell {
+  transition: width var(--panel-width-ms, 220ms) cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width;
+}
+
 .crystal-notch-shell {
-  width: 252px;
+  /* Hugs its contents like Natively's pill (w-fit); never narrower than the resting notch. */
+  width: fit-content;
   min-width: 252px;
-  max-width: 252px;
+  max-width: 100%;
   height: 42px;
   min-height: 42px;
   box-sizing: border-box;
 }
 
 .crystal-notch-bar {
-  width: 252px;
+  width: 100%;
   min-width: 252px;
-  max-width: 252px;
   height: 100%;
   box-sizing: border-box;
   -webkit-app-region: drag;
@@ -248,6 +253,14 @@ html, body {
     var(--glass-base);
   box-shadow: var(--shadow-elevation-2);
   transition: box-shadow var(--transition-base), border-color var(--transition-base);
+}
+
+/* The notch is its own window, as wide and tall as the pill itself: no outer drop shadow (it would be clipped). */
+.crystal-pill.crystal-aux-surface {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48),
+    0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
 .crystal-pill {
@@ -464,10 +477,20 @@ html, body {
   50% { opacity: 0.45; transform: scale(0.82); }
 }
 
+/*
+ * IDLE INDICATORS PULSE A FEW TIMES, THEN REST (do not make these `infinite`).
+ * In Electron on Windows every frame of a running animation presents the window again at the display's refresh rate no
+ * matter how small the animated element is. (Not a transparency effect: a bare test window with one 6px dot cost
+ * 22-24% of a core as transparent, opaque, acrylic or mica alike, and 0.4% with the dot still.) Measured in the real
+ * app (144 Hz display, session on, nothing happening): one 6px pulsing dot or the empty-state glow cost ~36% of a CPU
+ * core (GPU process + renderer) for as long as the meeting lasted; with the animations finished it was 0.6%. A pulse
+ * on start / on a state change keeps
+ * the "something just happened" signal; the steady lit dot (colour + glow) carries the state afterwards.
+ */
 .crystal-caption-phase-dot {
   background: rgb(var(--accent-rgb) / 0.8);
   box-shadow: 0 0 10px rgb(var(--accent-rgb) / 0.45);
-  animation: crystalListeningPulse 1.6s ease-in-out infinite;
+  animation: crystalListeningPulse 1.6s ease-in-out 3;
 }
 
 .crystal-caption-phase-label {
@@ -603,6 +626,46 @@ html, body {
   .crystal-stream-text:not(:empty)::after { animation: none; }
 }
 
+
+/* Natively-aligned stream card: Thinking shimmer + imperative paint surface */
+.crystal-stream-answer {
+  transition: opacity 0.2s ease;
+}
+.crystal-stream-answer strong {
+  color: var(--im-primary);
+  font-weight: 600;
+}
+.crystal-thinking-label {
+  --crystal-thinking-base: var(--glass-muted, rgba(255, 255, 255, 0.7));
+  --crystal-thinking-sweep: var(--glass-text, #ffffff);
+  display: inline-block;
+  background-image: linear-gradient(
+    90deg,
+    var(--crystal-thinking-base) 0%,
+    var(--crystal-thinking-base) 40%,
+    var(--crystal-thinking-sweep) 50%,
+    var(--crystal-thinking-base) 60%,
+    var(--crystal-thinking-base) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: crystalThinkingSweep 1.4s ease-in-out infinite;
+}
+@keyframes crystalThinkingSweep {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crystal-thinking-label {
+    animation: none;
+    color: var(--crystal-thinking-base);
+    background-image: none;
+    -webkit-background-clip: unset;
+    background-clip: unset;
+  }
+}
 .crystal-muted {
   color: var(--glass-muted);
 }
@@ -621,6 +684,134 @@ html, body {
 
 .crystal-icon-btn:active {
   transform: translateY(0);
+}
+
+/* Width button beside the panel's top-right corner (rests a little faded, like Natively's). */
+.crystal-width-toggle {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--glass-border-top);
+  background: var(--glass-base-pill);
+  color: var(--glass-muted);
+  /* Its own small window: only a shadow that fits the margin around the button (the elevation-2 drop would be clipped). */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  opacity: 0.72;
+  transition: opacity 0.2s var(--ease-glass), transform 0.2s var(--ease-glass), color 0.15s var(--ease-glass);
+}
+
+.crystal-width-toggle:hover {
+  opacity: 1;
+  color: var(--glass-text);
+  transform: scale(1.06);
+}
+
+.crystal-width-toggle:active {
+  transform: scale(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crystal-width-toggle,
+  .crystal-width-toggle:hover,
+  .crystal-width-toggle:active {
+    transform: none;
+  }
+}
+
+/* A banner row above the answers (e.g. the mic is off on purpose). Quiet: one line of words, one action. */
+.crystal-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.crystal-banner-text {
+  margin: 0;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(214, 226, 238, 0.7);
+}
+
+.crystal-banner-text strong {
+  font-weight: 600;
+  color: rgba(236, 244, 250, 0.92);
+}
+
+.crystal-banner-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.crystal-banner-action {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(236, 244, 250, 0.92);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: default;
+}
+
+.crystal-banner-action:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.crystal-banner-dismiss {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: rgba(214, 226, 238, 0.55);
+  font-size: 14px;
+  line-height: 1;
+  cursor: default;
+}
+
+.crystal-banner-dismiss:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(236, 244, 250, 0.9);
+}
+
+/* Hide / Show chip in the notch (folds the answer panel under it away and back). */
+.crystal-notch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--glass-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: background 0.15s var(--ease-glass), color 0.15s var(--ease-glass), transform 0.12s var(--ease-snap);
+}
+
+.crystal-notch-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--glass-text);
+}
+
+.crystal-notch-chip:active {
+  transform: scale(0.97);
 }
 
 .crystal-notch-logo {
@@ -911,6 +1102,20 @@ html, body {
   animation: crystal-input-nudge 0.22s ease-in-out 1;
 }
 
+.overlay-model-picker-trigger {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(244, 244, 244, 0.88);
+}
+.overlay-model-picker-trigger:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.overlay-model-picker-trigger:focus-visible {
+  outline: 2px solid rgb(var(--accent-light-rgb) / 0.55);
+  outline-offset: 1px;
+}
+
 .crystal-resize-handle {
   opacity: 0;
   transition: opacity 0.15s var(--ease-glass);
@@ -960,6 +1165,42 @@ html, body {
   color: var(--glass-question-text);
   box-shadow: none;
   text-shadow: none;
+}
+
+/* Screenshots sent with a message: inside the user's bubble (Natively ask card). */
+.crystal-user-attachments {
+  margin: -2px 0 8px;
+}
+
+.crystal-user-attachments .overlay-usage-strip {
+  gap: 6px;
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+
+.crystal-user-attachments .overlay-usage-thumb img {
+  width: 132px;
+  height: 74px;
+}
+
+/* Natively Ctrl+Shift+Enter ask: one large preview above "What should I say about this?" */
+.crystal-user-attachments .overlay-usage-strip-hero {
+  justify-content: stretch;
+  width: 100%;
+}
+
+.crystal-user-attachments .overlay-usage-thumb-hero {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+}
+
+.crystal-user-attachments .overlay-usage-thumb-hero img {
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+  object-fit: cover;
+  object-position: top center;
 }
 
 .crystal-question-bubble .crystal-speaker-me,
@@ -1177,7 +1418,196 @@ html, body {
   outline-color: rgb(var(--danger-rgb) / 0.55);
 }
 
+/* Screenshot feedback chip (Ctrl+H). Floats over the lower edge of the answer area: it takes no space, so showing or
+   hiding it never moves the layout, and it ignores the mouse. Solid surface, so it reads on any backdrop. */
+.overlay-shot-chip-slot {
+  display: flex;
+  justify-content: center;
+  padding: 2px 12px 0;
+  pointer-events: none;
+}
+
+.overlay-shot-chip {
+  max-width: calc(100% - 24px);
+  padding: 3px 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  background: var(--im-scheme-surface, #161618);
+  color: var(--im-on-surface, #f4f4f4);
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  animation: overlayShotChipIn 140ms ease-out both;
+}
+
+.overlay-shot-chip-error {
+  color: rgb(var(--danger-text-rgb, 248 113 113));
+  border-color: rgb(var(--danger-rgb, 220 38 38) / 0.5);
+}
+
+@keyframes overlayShotChipIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-shot-chip { animation: none; }
+}
+
+.overlay-compose {
+  display: flex;
+  flex-direction: column;
+}
+
+.overlay-attachments-bar {
+  pointer-events: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.overlay-attachments-clear {
+  font-size: 16px;
+  line-height: 1;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.overlay-queue-strip {
+  pointer-events: none;
+}
+
+.overlay-queue-thumb,
+.overlay-usage-thumb {
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  background: #0a0a0b;
+}
+
+.overlay-queue-thumb img,
+.overlay-usage-thumb img {
+  display: block;
+  width: 132px;
+  height: 74px;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+}
+
+.overlay-attachments-thumbs {
+  scrollbar-width: thin;
+}
+
+/* Natively quick action row — horizontal pills above the input, scrolling when narrow. */
+.overlay-quick-actions {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.overlay-quick-actions::-webkit-scrollbar {
+  display: none;
+}
+
+.overlay-quick-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  flex: none;
+  padding: 0 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.overlay-compose-hint {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.28);
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgba(244, 244, 244, 0.72);
+}
+
+.overlay-compose-hint kbd {
+  display: inline-flex;
+  min-width: 1.1rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  font-family: inherit;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.overlay-queue-thumb-selective {
+  outline: 1px solid rgb(var(--brand-rgb, 99 102 241) / 0.55);
+}
+
+.overlay-queue-thumb-pending {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.overlay-queue-thumb-placeholder {
+  display: block;
+  width: 132px;
+  height: 74px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  animation: overlay-thumb-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes overlay-thumb-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-queue-thumb-placeholder {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+.overlay-usage-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.overlay-usage-strip-compact .overlay-usage-thumb img {
+  width: 44px;
+  height: 30px;
+}
+
+.overlay-usage-thumb img {
+  width: 64px;
+  height: 44px;
+}
+
 .response-scroll {
+  /* Safe default until the height engine sets the real cap (Natively: 560 px expanded). */
+  max-height: 560px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.20) transparent;
   overflow-anchor: none;
@@ -1192,6 +1622,34 @@ html, body {
    (e.g. the "scroll answers" keyboard shortcut) — never during active streaming. */
 .response-scroll--smooth {
   scroll-behavior: smooth;
+}
+
+.crystal-jump-latest {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 5;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.72);
+  color: rgba(236, 244, 250, 0.92);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: default;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+/* A quiet note about an answer (stopped, replaced, nothing yet) or a refused press: footnote size, never answer-sized. */
+.crystal-chat-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  color: rgba(214, 226, 238, 0.52);
 }
 
 .response-scroll::-webkit-scrollbar { width: 5px; }
@@ -1433,16 +1891,17 @@ button:focus-visible,
   transition: background 0.2s var(--ease-glass), box-shadow 0.2s var(--ease-glass);
 }
 
+/* Pulses when capture becomes active, then stays a steady lit dot (see the note on .crystal-caption-phase-dot). */
 .crystal-capture-dot-sys-active {
   background: rgb(var(--danger-rgb) / 0.85);
   box-shadow: 0 0 6px rgb(var(--danger-rgb) / 0.55);
-  animation: crystalListeningPulse 1.8s ease-in-out infinite;
+  animation: crystalListeningPulse 1.8s ease-in-out 3;
 }
 
 .crystal-capture-dot-mic-active {
   background: rgb(var(--accent-rgb) / 0.9);
   box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.55);
-  animation: crystalListeningPulse 1.8s ease-in-out infinite;
+  animation: crystalListeningPulse 1.8s ease-in-out 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1508,8 +1967,8 @@ button:focus-visible,
 
 /*
  * Empty-state icon ring — gentle accent breathing. The glow is a pseudo-element whose OPACITY animates
- * (compositor-only). Animating box-shadow itself repainted the ring every frame for as long as the empty
- * panel was open on this always-on-top overlay.
+ * (animating box-shadow itself repainted the ring every frame). It breathes three times and then rests: even an
+ * opacity animation costs a full-window present per frame in this Electron window (see .crystal-caption-phase-dot).
  */
 @keyframes crystalEmptyBreathe {
   0%, 100% { opacity: 0; }
@@ -1530,7 +1989,9 @@ button:focus-visible,
   pointer-events: none;
   box-shadow: 0 0 26px -4px rgb(var(--accent-rgb) / 0.48);
   opacity: 0;
-  animation: crystalEmptyBreathe 3.2s ease-in-out infinite;
+  /* Three breaths when the empty state appears, then still (an infinite loop here kept the GPU busy for the whole
+     meeting: see the note on .crystal-caption-phase-dot). The ring keeps its steady glow from the rule above. */
+  animation: crystalEmptyBreathe 3.2s ease-in-out 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1620,18 +2081,18 @@ button:focus-visible,
   .crystal-suggestion-footer { animation: none !important; }
 }
 
-/* Size taper top → bottom (biggest label first). */
+/* Size taper short → long labels (matches SuggestionFooterBar order). */
 .crystal-suggestion-footer .crystal-suggestion-pill:nth-child(1) {
-  font-size: 12px;
-  height: 27px;
-  padding: 0 13px;
-  font-weight: 700;
+  font-size: 10.5px;
+  height: 24px;
+  padding: 0 10px;
+  opacity: 0.92;
 }
 .crystal-suggestion-footer .crystal-suggestion-pill:nth-child(2) {
-  font-size: 11.5px;
-  height: 26px;
-  padding: 0 12px;
-  font-weight: 650;
+  font-size: 10.5px;
+  height: 24px;
+  padding: 0 10px;
+  opacity: 0.92;
 }
 .crystal-suggestion-footer .crystal-suggestion-pill:nth-child(3) {
   font-size: 11px;
@@ -1639,8 +2100,64 @@ button:focus-visible,
   padding: 0 11px;
 }
 .crystal-suggestion-footer .crystal-suggestion-pill:nth-child(4) {
-  font-size: 10.5px;
-  height: 24px;
-  padding: 0 10px;
-  opacity: 0.92;
+  font-size: 12px;
+  height: 27px;
+  padding: 0 13px;
+  font-weight: 700;
+}
+/* No visible scrollbars anywhere in the overlay (Natively-style): content still scrolls with the wheel, trackpad,
+   touch and keyboard, there is just no bar. Covers the answer panel, live transcript columns, the model menu, the
+   skills picker and code blocks. */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.overlay-model-picker-menu {
+  overscroll-behavior: contain;
+}
+/* Code block (Natively-style): headerless, language + Copy in one chip that appears on hover / focus, line numbers in a
+   gutter that scrolls with the code, and a soft fade on the side that still has code (the scrollbar is hidden). */
+.crystal-code-chrome {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: rgba(200, 225, 240, 0.62);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.crystal-code-block:hover .crystal-code-chrome,
+.crystal-code-chrome:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.crystal-code-gutter {
+  color: rgba(200, 225, 240, 0.26);
+}
+.code-scroll-x[data-more-right='true'] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+}
+.code-scroll-x[data-more-left='true'] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 30px), transparent);
+}
+.code-scroll-x[data-more-left='true'][data-more-right='true'] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 30px, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 30px, #000 calc(100% - 30px), transparent);
 }

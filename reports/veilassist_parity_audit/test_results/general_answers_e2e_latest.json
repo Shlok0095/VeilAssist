@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-19T20:22:52.780Z",
+  "at": "2026-11-28T14:02:26.091Z",
   "settings": {
     "transcriptDurationSeconds": 30,
     "interviewCustomInstructions": "Add filler words to sound natural",
@@ -10,8 +10,8 @@
     "overlayAnswerView": "history"
   },
   "live": false,
-  "pass": 20,
-  "fail": 0,
+  "pass": 17,
+  "fail": 3,
   "results": [
     {
       "name": "CAR + Conversational + Medium land in INTERVIEW OUTPUT CONTRACT",
@@ -79,15 +79,18 @@
     },
     {
       "name": "nested test-general-answer-settings-wiring.cjs exit 0",
-      "pass": true
+      "pass": false,
+      "error": " PASS  ACTIVE PROMPT / modeTemplates no longer force STAR+120\n  PASS  defaultSystemPrompt gates detailed/markdown when interview contract active\n  PASS  OUTPUT RULES reminder includes custom when set\n  PASS  coding:false Medium stays 280 tokens\n  PASS  OUTPUT RULES reminder ends with a [LANGUAGE: …] line when a response language is set (technical + coding)\n  PASS  \"Match my question\" (default) tells the model to answer in the question's language, without forcing one\n\n51/52 passed\n✖ scripts\\test-general-answer-settings-wiring.cjs (73.3142ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 81.5909\n\n✖ failing tests:\n\ntest at scripts\\test-general-answer-settings-wiring.cjs:1:1\n✖ scripts\\test-general-answer-settings-wiring.cjs (73.3142ms)\n  'test failed'\n\n\n1 !== 0\n"
     },
     {
       "name": "nested test-desktop-interview-wiring.cjs exit 0",
-      "pass": true
+      "pass": false,
+      "error": "e classifying post-answer speech\n  PASS  overlay App.jsx fires continuation follow-ups immediately, bypassing the readback hold\n  PASS  CAR + Conversational + Medium → HARD contract + spoken mode\n  PASS  OUTPUT RULES reminder includes Conversational + custom\n  PASS  mode templates + default interview defer to INTERVIEW OUTPUT CONTRACT\n  PASS  Medium non-coding maxTokens stays 280\n  PASS  Medium coding maxTokens stays 1800\n  PASS  Ask path gates coding token budget on coding_answer only\n\n40/41 passed\n✖ scripts\\test-desktop-interview-wiring.cjs (88.112ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 96.1671\n\n✖ failing tests:\n\ntest at scripts\\test-desktop-interview-wiring.cjs:1:1\n✖ scripts\\test-desktop-interview-wiring.cjs (88.112ms)\n  'test failed'\n\n\n1 !== 0\n"
     },
     {
       "name": "nested test-im-answer-ui-parity.cjs exit 0",
-      "pass": true
+      "pass": false,
+      "error": "malizes • bullets before parse\n  PASS  screen rules include FOR CODING QUESTIONS\n  PASS  screen coding mandates fenced ```language block\n  PASS  screen coding uses the Approach/Code/Complexity contract\n  PASS  screen coding has no echoable instruction label\n  PASS  single screen question must not use Question 1 prefix\n  FAIL  conversational format still requires code fences\n  PASS  coding answerContract uses dedicated CODING suffix\n  PASS  coding answerContract omits STAR/CAR structure prompt\n\n1 check(s) failed\n\n✖ scripts\\test-im-answer-ui-parity.cjs (71.5353ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 79.9283\n\n✖ failing tests:\n\ntest at scripts\\test-im-answer-ui-parity.cjs:1:1\n✖ scripts\\test-im-answer-ui-parity.cjs (71.5353ms)\n  'test failed'\n\n\n1 !== 0\n"
     },
     {
       "name": "nested test-conversation-memory-window.cjs exit 0",

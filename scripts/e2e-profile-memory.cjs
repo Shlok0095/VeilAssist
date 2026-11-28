@@ -10,7 +10,11 @@ const {
   INTERVIEW_MODE_ID,
   MEETING_MODE_ID,
   GENERAL_MODE_ID,
+  SALES_MODE_ID,
+  RECRUITING_MODE_ID,
+  LECTURE_MODE_ID,
   BUILTIN_MODES,
+  BUILTIN_MODE_IDS,
   ensureBuiltinModes,
   pickActiveModeId,
 } = require('../lib/builtinModes.cjs')
@@ -127,7 +131,9 @@ check('a saved resume selects Interview; otherwise the previous name maps', () =
   assert.equal(pickActiveModeId({ resumeText: 'Ada Lovelace, engineer', previousPrompt: { name: 'Team meet' } }), INTERVIEW_MODE_ID)
   assert.equal(pickActiveModeId({ resumeText: '', previousPrompt: { name: 'Team meet', content: 'standup' } }), MEETING_MODE_ID)
   assert.equal(pickActiveModeId({ resumeText: '', previousPrompt: { name: 'Looking for work', content: 'I am the interviewee' } }), INTERVIEW_MODE_ID)
-  assert.equal(pickActiveModeId({ resumeText: '', previousPrompt: { name: 'Sales call', content: 'close the deal' } }), GENERAL_MODE_ID)
+  assert.equal(pickActiveModeId({ resumeText: '', previousPrompt: { name: 'Sales call', content: 'close the deal' } }), SALES_MODE_ID)
+  assert.equal(pickActiveModeId({ resumeText: '', previousPrompt: { name: 'Recruiting', content: 'interviewing a candidate' } }), RECRUITING_MODE_ID)
+  assert.equal(pickActiveModeId({ resumeText: '', previousPrompt: { name: 'Lecture notes', content: 'training session' } }), LECTURE_MODE_ID)
 
   const mem = {
     resumeContext: 'Ada resume',
@@ -140,21 +146,31 @@ check('a saved resume selects Interview; otherwise the previous name maps', () =
   }
   ensureBuiltinModes(get, set)
   assert.equal(mem.builtinModesV1, true)
+  assert.equal(mem.builtinModesV2, true)
   assert.equal(mem.activeContextPromptId, INTERVIEW_MODE_ID)
-  assert.deepEqual(mem.contextPrompts.map((mode) => mode.id), [INTERVIEW_MODE_ID, MEETING_MODE_ID, GENERAL_MODE_ID])
+  assert.deepEqual(mem.contextPrompts.map((mode) => mode.id), BUILTIN_MODE_IDS)
   assert.equal(mem.contextPrompts.some((mode) => mode.id === 'custom'), false)
 
   mem.activeContextPromptId = MEETING_MODE_ID
   ensureBuiltinModes(get, set)
   assert.equal(mem.activeContextPromptId, MEETING_MODE_ID)
-  assert.equal(mem.contextPrompts.length, 3)
+  assert.equal(mem.contextPrompts.length, 6)
 })
 
-check('ask startup does not call vector, embedding, or Hindsight code', () => {
+check('ask path: vector memory and recall are wired, gated by smart routing, failure-safe and bounded; no embedding client in main', () => {
   const main = read('main', 'index.js')
   const pkg = read('package.json')
-  assert.doesNotMatch(main, /require\(['"]\.\.\/lib\/vectorMemory/)
-  assert.doesNotMatch(main, /require\(['"]\.\.\/lib\/hindsight/)
+  // wired: the stores exist in main and the ask path passes them to the recall ports
+  assert.match(main, /require\(['"]\.\.\/lib\/vectorMemory['"]\)/)
+  assert.match(main, /require\(['"]\.\.\/lib\/hindsightAdapter['"]\)/)
+  assert.match(main, /vectorMemory,\s*\n\s*retrievalService,\s*\n\s*hindsight: hindsightAdapter,/)
+  // gated: only while smart routing is on, never for Global Chat; failure-safe: a failure only logs; bounded: 4200 chars
+  assert.match(main, /intelligenceRoutingEnabled'\) !== false && askSource !== 'global_chat'\) \{\s*\n\s*try \{[\s\S]*?gatherRetrievalPorts\([\s\S]*?\} catch \(e\) \{\s*\n\s*console\.warn\('\[retrieval-ports\]'/)
+  assert.match(main, /portBlock\.slice\(0, 4200\)/)
+  // indexing a finished session only happens while the vector memory setting is on, and a failure never reaches the user
+  assert.match(main, /store\.get\('vectorMemoryEnabled'\) === true\) \{\s*\n\s*void vectorMemory\.indexSession\(record\)\.catch/)
+  assert.match(read('lib', 'store.js'), /vectorMemoryEnabled: \{ type: 'boolean', default: true \}/)
+  // the heavy pieces stay out of main: no on-device embedding client, no profile evidence ranking
   assert.doesNotMatch(main, /require\(['"]\.\.\/lib\/embedding\//)
   assert.doesNotMatch(main, /embeddingClient/)
   assert.doesNotMatch(main, /retrieveProfileEvidence/)
@@ -190,32 +206,42 @@ check('the next detector prompt lists the answered question and not the previous
 
   const main = read('main', 'index.js')
   const askStart = main.indexOf('async function handleAskAI')
-  const askBody = main.slice(askStart, askStart + 12000)
+  const askBody = main.slice(askStart, askStart + 28000)
   assert.match(askBody, /isAutoSpeechAsk/)
   assert.match(askBody, /\$\{systemPrompt\}\$\{profileBlock\}/)
   assert.match(main, /buildAnswerContext\(\{/)
   assert.match(main, /resumeLibrary: store\.get\('resumeLibrary'\)/)
   assert.match(main, /meetingPrompt: store\.get\('meetingPrompt'\)/)
   assert.match(main, /generalPurposes: store\.get\('generalPurposes'\)/)
-  assert.doesNotMatch(askBody, /assistantAnswer|conversationFollowUpsEnabled|followUp\?\.contextBlock/)
+  // No earlier answer reaches an ordinary ask or the question detector; only a recognised typed/hotkey follow-up
+  // gets the previous exchange (scripts/test-follow-up-wiring.cjs), and the old default-off toggle stays gone.
+  assert.doesNotMatch(askBody, /conversationFollowUpsEnabled/)
+  assert.match(main, /const mayBeFollowUp = !isAutoSpeechAsk && !!followUpText && \(!isActionChipAsk \|\| chipRefersToLastAnswer\)/)
   assert.doesNotMatch(read('renderer', 'settings', 'DisplaySettingsPanel.jsx'), /Conversation follow-ups/)
 })
 
-check('profile UI is the three modes and has no create or delete action', () => {
+check('profile UI is the built-in modes and has no create or delete action', () => {
   const ui = read('renderer', 'settings', 'ProfileModesPanel.jsx')
   const profile = read('renderer', 'settings', 'ProfileSettingsPanel.jsx')
   assert.match(ui, /Interview/)
   assert.match(ui, /Meeting/)
+  assert.match(ui, /Sales/)
+  assert.match(ui, /Recruiting/)
+  assert.match(ui, /Lecture/)
   assert.match(ui, /General/)
   assert.match(ui, /mode-interview/)
   assert.match(ui, /mode-meeting/)
+  assert.match(ui, /mode-sales/)
+  assert.match(ui, /mode-recruiting/)
+  assert.match(ui, /mode-lecture/)
   assert.match(ui, /mode-general/)
   assert.doesNotMatch(ui, /onAddEmptyMode|onDeletePrompt|Trash2|onAddFromTemplate/)
   assert.match(profile, /modeId === 'mode-interview'/)
   assert.match(profile, /InterviewResumesSection/)
   assert.match(profile, /GeneralPurposeSection/)
+  assert.match(profile, /SkillsSettingsPanel/)
+  assert.match(profile, /PersonalBackgroundSection/)
   assert.match(read('renderer', 'settings', 'ModeMaterialsSection.jsx'), /Additional documents/)
-  assert.doesNotMatch(profile, /SkillsSettingsPanel|PersonalBackgroundSection/)
   const resumesUi = read('renderer', 'settings', 'InterviewResumesSection.jsx')
   assert.match(resumesUi, /Upload resume/)
   assert.match(resumesUi, /Work Experience/)
@@ -231,8 +257,9 @@ check('profile UI is the three modes and has no create or delete action', () => 
   assert.equal(selected.name, 'Other Person')
   assert.match(formatResumeProfile(selected), /Name: Other Person/)
   assert.doesNotMatch(formatResumeProfile(selected), /Name: Ada Lovelace/)
-  const advance = read('renderer', 'settings', 'AdvanceSettingsPanel.jsx')
-  assert.doesNotMatch(advance, /title="Intelligence"|IntelligenceSettingsPanel/)
+  const intel = read('renderer', 'settings', 'IntelligenceSettingsPanel.jsx')
+  assert.match(intel, /Enable smart features/)
+  assert.match(intel, /Customize/)
   const general = read('renderer', 'settings', 'DisplaySettingsPanel.jsx')
   assert.match(general, /Conversation Memory/)
   assert.match(general, /30s/)

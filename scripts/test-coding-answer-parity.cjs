@@ -70,7 +70,8 @@ for (const q of QUESTIONS) {
   check(`suffix is CODING contract: ${q.slice(0, 36)}…`, /INTERVIEW OUTPUT CONTRACT — CODING/.test(suffix))
   check(`suffix has no STAR structure line: ${q.slice(0, 36)}…`, !/CAR \(Context, Action, Result\)/.test(suffix) && !/STAR \(Situation/.test(suffix))
   check(`suffix forbids Situation labels: ${q.slice(0, 36)}…`, /Do NOT write Situation:/.test(suffix))
-  check(`suffix requires fenced code first: ${q.slice(0, 36)}…`, /Fenced code block FIRST/.test(suffix))
+  check(`suffix uses Natively's Approach/Code/Complexity shape: ${q.slice(0, 36)}…`, /## Approach[\s\S]*## Code[\s\S]*## Complexity/.test(suffix))
+  check(`suffix has no echoable instruction label: ${q.slice(0, 36)}…`, !/hard parts|The trick to solve|MANDATORY ORDER/i.test(suffix))
 
   const reminder = buildAnswerOutputRulesReminder({
     answerStructure: 'car',

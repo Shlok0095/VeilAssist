@@ -117,7 +117,7 @@ test('ordinary logo and web-development code requests use the coding contract', 
   }
 })
 
-test('Natively labeled transcript extracts the latest interviewer question', () => {
+test('Speaker-labeled transcript extracts the latest interviewer question', () => {
   const now = Date.now()
   const prepared = buildPreparedTranscriptContext([
     { speaker: 'other', text: 'Can you explain the Transformer architecture?', capturedAt: now - 2000, interim: false },

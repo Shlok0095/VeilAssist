@@ -162,8 +162,9 @@ check('Answer length does NOT map to overlay font (IM)', () => {
 check('Full history store value is overlayAnswerView=history', () => {
   assert.equal(store.get('overlayAnswerView'), 'history')
   const panel = fs.readFileSync(path.join(ROOT, 'renderer', 'overlay', 'components', 'ResponsePanel.jsx'), 'utf8')
-  assert.match(panel, /overlayAnswerView === 'history'/)
-  assert.match(panel, /reversed\.slice\(0, 1\)/)
+  // The thread is chronological: "latest" keeps only the newest exchange, the default keeps every turn.
+  assert.match(panel, /overlayAnswerView === 'latest'/)
+  assert.match(panel, /turns\.slice\(-1\)/)
 })
 
 check('Settings UI labels match store values for this combo', () => {
@@ -173,7 +174,7 @@ check('Settings UI labels match store values for this combo', () => {
   assert.match(panel, /\{ id: '60', label: '1m' \}/)
   // Answer history moved from General to the Overlay tab when the Advance accordion became real tabs.
   const overlayPanel = fs.readFileSync(path.join(ROOT, 'renderer', 'settings', 'OverlaySettingsPanel.jsx'), 'utf8')
-  assert.match(overlayPanel, /\{ id: 'history', label: 'Full history'/)
+  assert.match(overlayPanel, /\{ id: 'history', label: 'Full thread'/)
   assert.match(panel, /Does not change overlay font size/)
   // The hints now show the user's LIVE shortcuts (so they stay right after a rebind) instead of hard-coded
   // text; the defaults they fall back to must still be Ctrl+Enter (Return) and Ctrl+H.

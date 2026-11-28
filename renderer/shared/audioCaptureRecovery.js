@@ -1,5 +1,5 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
-// Natively MicRecovery / AudioRecovery — up to 3 attempts, 1.5 s between.
+// Mic/audio recovery — up to 3 attempts, 1.5 s between.
 
 export const CAPTURE_RECOVERY_MAX_ATTEMPTS = 3
 export const CAPTURE_RECOVERY_DELAY_MS = 1500
@@ -12,7 +12,7 @@ export const CAPTURE_RECOVERY_DELAY_MS = 1500
 export function watchMediaTrack(track, onRecover) {
   if (!track || typeof onRecover !== 'function') return () => {}
   const fire = () => onRecover()
-  // Natively: recover on track ended only — mute fires on BT/HFP glitches and kills listen.
+  // Recover on track ended only — mute fires on BT/HFP glitches and kills listen.
   track.addEventListener('ended', fire)
   return () => {
     track.removeEventListener('ended', fire)

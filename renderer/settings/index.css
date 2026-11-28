@@ -1,174 +1,34 @@
+@import './theme.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Natively Settings — dark professional palette (mirrors natively-cluely semantic tokens) */
-.settings-body {
-  --bg-primary: #09090b;
-  --bg-secondary: #0f0f11;
-  --bg-elevated: #141416;
-  --bg-sidebar: #111113;
-  --bg-main: #0c0c0e;
-  --bg-card: #161618;
-  --bg-input: #1c1c1f;
-  --bg-component: #1a1a1d;
-  --bg-toggle-switch: #2a2a2e;
-  --bg-item-surface: rgba(255, 255, 255, 0.04);
-  --bg-item-active: rgba(255, 255, 255, 0.08);
-  --bg-subtle-hover: rgba(255, 255, 255, 0.05);
-  --text-primary: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-tertiary: #8a8a93;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-muted: rgba(255, 255, 255, 0.12);
-  /* Outline of text inputs, selects and the search box: 3:1 against the card (WCAG 1.4.11). Was 1.2:1. */
-  --control-border: #646468;
-  --control-border-hover: #7c7c82;
-  /* Neutral zinc accent — selections, toggles, links (no blue) */
-  --accent-primary: #e4e4e7;
-  --accent-text: #fafafa;
-  --accent-muted: rgba(255, 255, 255, 0.1);
-  --accent-border: rgba(255, 255, 255, 0.22);
-  --accent-rgb: 228 228 231;
-  --accent-mid-rgb: 161 161 170;
-  --accent-light-rgb: 250 250 250;
-  /* Semantic feedback accents — saved/success state; danger = Quit/Listen red */
-  --success-rgb: 74 222 128;
-  --success-text: #4ade80;
-  --danger-rgb: 220 38 38;
-  /* Toggle — track ≠ thumb (never reuse --accent-primary for ON track) */
-  --toggle-track-off: #6b6b73;
-  --toggle-track-on: #e4e4e7;
-  --toggle-knob-off: #ffffff;
-  --toggle-knob-on: #09090b;
-  --toggle-track-border-off: var(--border-muted);
-  --toggle-track-border-on: transparent;
-  --toggle-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  /* Solid 2px focus ring: ~14:1 on the dark card (needs >= 3:1) */
-  --focus-ring: #f4f4f5;
-  /* Dropdown / search-result surfaces follow the theme (they used to be hard-coded dark) */
-  --menu-bg: #1a1a1d;
-  --menu-hover: rgba(255, 255, 255, 0.07);
-  --menu-active: rgba(255, 255, 255, 0.1);
-  --menu-text: #fafafa;
-  --menu-muted: #a1a1aa;
-  /* Error text that stays readable on the card */
-  --danger-text: #f87171;
+/* Settings — palette tokens, type and shape live in theme.css; this file only uses them. */
+
+/* A data-URI chevron cannot read a CSS variable, so the two schemes each get one (mid-tone, 3:1 on both surfaces). */
+:root[data-color-scheme='light'] select.input-shadow,
+:root[data-color-scheme='light'] select.settings-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234d5f6e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }
 
-.settings-body[data-color-scheme='light'] {
-  --bg-primary: #f4f4f5;
-  --bg-secondary: #ececef;
-  --bg-elevated: #ffffff;
-  --bg-sidebar: #f4f4f5;
-  --bg-main: #fafafa;
-  --bg-card: #ffffff;
-  --bg-input: #ffffff;
-  --bg-component: #f4f4f5;
-  --bg-toggle-switch: #e4e4e7;
-  --bg-item-surface: rgba(0, 0, 0, 0.03);
-  --bg-item-active: rgba(0, 0, 0, 0.06);
-  --bg-subtle-hover: rgba(0, 0, 0, 0.04);
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
-  --text-tertiary: #62626a;
-  --border-subtle: rgba(0, 0, 0, 0.08);
-  --border-muted: rgba(0, 0, 0, 0.14);
-  --control-border: #8c8c93;
-  --control-border-hover: #6b6b73;
-  --accent-primary: #27272a;
-  --accent-text: #18181b;
-  --accent-muted: rgba(0, 0, 0, 0.06);
-  --accent-border: rgba(0, 0, 0, 0.18);
-  --accent-rgb: 39 39 42;
-  --accent-mid-rgb: 82 82 91;
-  --accent-light-rgb: 24 24 27;
-  /* Mid zinc track + dark knob only — not a black pill */
-  --toggle-track-off: #e4e4e7;
-  --toggle-track-on: #d4d4d8;
-  --toggle-knob-off: #ffffff;
-  --toggle-knob-on: #18181b;
-  --toggle-track-border-off: rgba(0, 0, 0, 0.45);
-  --toggle-track-border-on: rgba(0, 0, 0, 0.45);
-  --toggle-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
-  --focus-ring: #18181b;
-  --menu-bg: #ffffff;
-  --menu-hover: rgba(0, 0, 0, 0.05);
-  --menu-active: rgba(0, 0, 0, 0.08);
-  --menu-text: #18181b;
-  --menu-muted: #52525b;
-  --danger-text: #b91c1c;
-  --success-text: #15803d;
-}
-
-.settings-body[data-color-scheme='light'] .btn-glow,
-.settings-body[data-color-scheme='light'] .nat-btn-primary {
-  background: #18181b;
-  color: #fafafa;
-  border-color: #18181b;
-}
-
-.settings-body[data-color-scheme='light'] .btn-glow:hover,
-.settings-body[data-color-scheme='light'] .nat-btn-primary:hover {
-  background: #27272a;
-}
-
-.settings-body[data-color-scheme='light'] .hotkey-keycap {
-  background: #f4f4f5;
-  border-color: rgba(0, 0, 0, 0.14);
-  color: #18181b;
-}
-
-.settings-body[data-color-scheme='light'] .settings-segmented {
-  background: #ececef;
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.settings-body[data-color-scheme='light'] .settings-segmented .settings-chip {
-  color: var(--text-tertiary);
-}
-
-.settings-body[data-color-scheme='light'] .settings-segmented .settings-chip-active {
-  background: #ffffff;
-  color: var(--text-primary);
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-
-.settings-body[data-color-scheme='light'] .input-shadow:focus,
-.settings-body[data-color-scheme='light'] .nat-input:focus {
-  border-color: rgba(0, 0, 0, 0.22);
-  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.06);
-}
-
-.settings-body[data-color-scheme='light'] select.input-shadow,
-.settings-body[data-color-scheme='light'] select.settings-select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-}
-
-.settings-body[data-color-scheme='light'] select.input-shadow option,
-.settings-body[data-color-scheme='light'] select.settings-select option {
-  background: #ffffff;
-  color: #18181b;
-}
-
-.settings-body[data-color-scheme='light'] .settings-title-logo {
+:root[data-color-scheme='light'] .settings-title-logo {
   filter: contrast(1.05);
 }
 
 html {
   height: 100%;
   background: transparent;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
 }
 
 .settings-body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  /* IM bodyMedium ≈ 500 — Poppins 400 reads thin on dark Settings chrome */
-  font-weight: 500;
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
+  /* Inter at 400 for text; labels, titles and buttons step up from here. */
+  font-weight: 400;
   font-feature-settings: 'kern' 1, 'liga' 1;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -177,7 +37,7 @@ html {
 }
 
 /*
- * InterviewMan Poppins everywhere in Settings — Tailwind form controls and
+ * Manrope (the settings-page reference type) everywhere in Settings — Tailwind form controls and
  * font-sans utilities must not fall back to Segoe/system.
  * Keep JetBrains Mono only for explicit mono/code surfaces.
  */
@@ -223,25 +83,11 @@ html {
   .checkmark-select-opt,
   .hotkey-keycap
 ) {
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
 }
 
 .settings-body :where(.font-mono, code, kbd, pre, .settings-select-mono, .settings-code, .settings-mono) {
   font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace);
-}
-
-/* Tailwind weight utilities — step up so Settings matches IM’s bolder Material type */
-.settings-body :where(.font-normal) {
-  font-weight: 500;
-}
-.settings-body :where(.font-medium) {
-  font-weight: 600;
-}
-.settings-body :where(.font-semibold) {
-  font-weight: 700;
-}
-.settings-body :where(.font-bold) {
-  font-weight: 800;
 }
 
 #root {
@@ -281,7 +127,7 @@ html {
   /* Reserve the scrollbar's space on every tab, so the centered column (title, cards) does not shift sideways
    * when you switch between a page that scrolls and one that does not. */
   scrollbar-gutter: stable;
-  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  scrollbar-color: var(--border-muted) transparent;
   background: var(--bg-main);
   scroll-padding-bottom: var(--space-6);
   padding-bottom: var(--space-8);
@@ -292,36 +138,112 @@ html {
 }
 
 .settings-scroll-outer::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--border-muted);
   border-radius: var(--radius-pill);
 }
 
 .settings-scroll-outer::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--control-border);
 }
 
 .settings-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  scrollbar-color: var(--border-muted) transparent;
 }
 
-/* ── Sidebar (Natively SettingsOverlay rail) ── */
+/* ── Sidebar rail ──
+ * A quiet side panel: a heading, a search field, the tabs as icon rows (the current one tinted, bold, with a filled icon)
+ * and the profile card at the foot. Every colour is a token (theme.css). */
 .settings-nav {
-  width: 220px;
+  width: 268px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-subtle);
-  padding: var(--space-4) var(--space-3);
+  border-right: 1px solid var(--c-line);
+  padding: 12px 12px 10px;
+}
+
+/* Overlay quick settings — compact panel (opened from overlay gear). */
+.settings-root--compact {
+  --space-5: 1rem;
+  --space-6: 1.25rem;
+  --space-8: 1.5rem;
+}
+
+.settings-nav--compact {
+  width: 184px;
+  padding: 8px 8px 8px;
+}
+
+.settings-root--compact .settings-nav-title {
+  font-size: 16px;
+  padding: 2px 4px 8px;
+}
+
+.settings-root--compact .settings-nav-btn {
+  height: 30px;
+  gap: 8px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.settings-root--compact .settings-nav-quit {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 8px;
+}
+
+.settings-root--compact .settings-nav-search-input {
+  height: 32px;
+  font-size: 12px;
+}
+
+.settings-root--compact .settings-profile-card {
+  padding: 6px 8px;
+  gap: 8px;
+}
+
+.settings-root--compact .settings-profile-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+}
+
+.settings-root--compact .settings-page-icon {
+  width: 38px;
+  height: 38px;
+}
+
+.settings-root--compact .settings-page-title {
+  font-size: 1.25rem;
+}
+
+.settings-root--compact .settings-page-desc {
+  font-size: 12px;
+}
+
+.settings-root--compact .settings-row-tile {
+  padding: 10px 12px;
+}
+
+.settings-root--compact .settings-reset-btn {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.settings-root--compact .settings-scroll-outer {
+  padding-bottom: var(--space-6);
 }
 
 .settings-nav-title {
   margin: 0;
-  padding: var(--space-1) var(--space-3) var(--space-3);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 16px;
+  padding: 2px 8px 12px;
+  text-align: left;
+  font-family: var(--font-display, 'Manrope Variable', 'Inter Variable', 'Segoe UI', system-ui, sans-serif);
+  font-size: 22px;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--text-primary);
   letter-spacing: -0.02em;
 }
@@ -330,11 +252,20 @@ html {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   min-height: 0;
   overflow-y: auto;
+  /* Never a horizontal bar: a hovered row that grew by a pixel used to add one (11px tall), which shifted every row
+   * under the pointer and made the hover flicker. */
+  overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: var(--border-muted) transparent;
+  /* Scroll shadows: a soft edge appears only on the side that has more tabs, so a short window never hides tabs silently. */
+  background:
+    linear-gradient(var(--bg-sidebar) 30%, transparent) 0 0 / 100% 22px no-repeat local,
+    linear-gradient(transparent, var(--bg-sidebar) 70%) 0 100% / 100% 22px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--c1) 26%, transparent), transparent) 0 0 / 100% 8px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--c1) 26%, transparent), transparent) 0 100% / 100% 8px no-repeat scroll;
 }
 
 .settings-nav-list::-webkit-scrollbar {
@@ -357,71 +288,89 @@ html {
 }
 
 .settings-nav-btn {
+  position: relative;
   display: flex;
   width: 100%;
+  height: 36px;
+  flex-shrink: 0;
   align-items: center;
-  gap: var(--space-3);
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 6px var(--space-3);
+  gap: 12px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 10px;
   text-align: left;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 13px;
+  font-family: var(--font-ui, 'Inter Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-secondary);
   background: transparent;
-  transition: var(--transition-interactive);
+  transition: background-color 0.12s ease, color 0.12s ease;
   cursor: pointer;
 }
 
+/* The icon: a plain 20px line icon; the current page swaps to its filled twin. */
+.settings-nav-icon {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  transition: color 0.12s ease;
+}
+
+.settings-nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Hover and press change colour only. Scaling a row (the reference does) makes it wider than its scrolling list, which
+ * adds a horizontal scrollbar and shifts the rows under the pointer: that was the lag and flicker. */
 .settings-nav-btn:hover {
   color: var(--text-primary);
   background: var(--bg-subtle-hover);
+}
+
+.settings-nav-btn:hover .settings-nav-icon {
+  color: var(--text-primary);
 }
 
 .settings-nav-btn:active {
   background: var(--bg-item-active);
 }
 
-.settings-nav-btn-active {
+/* The page you are on: a violet-tinted row, a bold label and a filled icon (shape and weight, not only colour). */
+.settings-nav-btn-active,
+.settings-nav-btn-active:hover {
   color: var(--text-primary);
   font-weight: 700;
   background: var(--bg-item-active);
 }
 
-/* Group separator above each nav section (General / Appearance / Overlay / ...) */
-.settings-nav-group {
-  margin: var(--space-3) var(--space-3) var(--space-1);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
+.settings-nav-btn-active .settings-nav-icon,
+.settings-nav-btn-active:hover .settings-nav-icon {
+  color: var(--accent-text);
 }
 
-.settings-nav-group:first-child {
-  margin-top: 0;
-}
-
-/* Groups are wrapped in role=group blocks (labelled by their heading) */
+/* Groups are wrapped in role=group blocks (labelled by their heading); a hairline separates them. */
 .settings-nav-group-block {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
 }
 
 .settings-nav-group-block:not(:first-child) {
-  margin-top: var(--space-3);
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
 }
 
-.settings-nav-group-block .settings-nav-group {
-  margin: 0 var(--space-3) var(--space-1);
-}
-
-/* In-window search */
+/* In-window search. */
 .settings-nav-search {
-  margin: 0 var(--space-1) var(--space-3);
+  margin: 0 0 8px;
 }
 
 .settings-nav-search-field {
@@ -432,21 +381,23 @@ html {
 
 .settings-nav-search-icon {
   position: absolute;
-  left: 10px;
+  left: 12px;
   color: var(--text-tertiary);
   pointer-events: none;
 }
 
 .settings-nav-search-input {
   width: 100%;
-  height: 34px;
-  padding: 0 30px 0 32px;
-  border-radius: var(--radius-sm);
+  height: 38px;
+  padding: 0 32px 0 36px;
+  border-radius: 10px;
   border: 1px solid var(--control-border);
   background: var(--bg-input);
+  box-shadow: var(--shadow-xs);
   color: var(--text-primary);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 12.5px;
+  font-family: var(--font-ui, 'Inter Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .settings-nav-search-input::placeholder {
@@ -455,12 +406,12 @@ html {
 
 .settings-nav-search-clear {
   position: absolute;
-  right: 5px;
+  right: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -480,22 +431,20 @@ html {
   max-height: 300px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 10px;
-  border: 1px solid var(--border-muted);
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
   background: var(--menu-bg);
-  box-shadow: var(--shadow-elevation-1);
-  /* Same grey rounded scrollbar as the dropdown menus and the nav list — not the native Windows bar
-     (light thumb + arrow buttons), which is the only one in the app that looked different. */
+  box-shadow: var(--shadow-elevation-2);
   scrollbar-width: thin;
-  scrollbar-color: #52525b transparent;
+  scrollbar-color: var(--control-border) transparent;
 }
 
 .settings-nav-result {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 7px 9px;
-  border-radius: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -504,13 +453,13 @@ html {
 }
 
 .settings-nav-result-label {
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--menu-text);
 }
 
 .settings-nav-result-crumb {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--menu-muted);
 }
 
@@ -521,43 +470,120 @@ html {
 }
 
 .settings-nav-footer {
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
 }
 
-/* Same 3D Quit red as notch — not flat pink text */
-.settings-nav-quit {
+/* The profile card: a flat panel with a gradient initials avatar. It opens the Profile page. */
+.settings-profile-card {
   display: flex;
   width: 100%;
   align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.settings-profile-card:hover {
+  background: color-mix(in srgb, var(--c1) 7%, var(--ca));
+}
+
+.settings-profile-card:active {
+  background: color-mix(in srgb, var(--c1) 12%, var(--ca));
+}
+
+.settings-profile-card-active {
+  border-color: var(--c1);
+  background: color-mix(in srgb, var(--c1) 10%, var(--ca));
+}
+
+.settings-profile-avatar {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  border: var(--danger-rim, 1px solid rgba(255, 255, 255, 0.2));
-  border-top-color: var(--danger-rim-top, rgba(255, 255, 255, 0.34));
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  border-radius: 50%;
+  /* White initials on every stop of the gradient stay at 4.5:1 or better. */
+  background: linear-gradient(135deg, #7a5af8 0%, #5b3fd9 60%, #4a63d8 100%);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
-  color: var(--danger-on, #fff);
-  background: var(--danger-fill);
-  box-shadow: var(--danger-shadow);
+  letter-spacing: 0.01em;
+}
+
+.settings-profile-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-profile-name,
+.settings-profile-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-profile-name {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.settings-profile-detail {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text-secondary);
+}
+
+.settings-profile-chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+/* Quit is a quiet text row under the card, not a block of red. */
+.settings-nav-quit {
+  display: flex;
+  width: 100%;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: none;
+  border-radius: 8px;
+  padding: 0 10px;
+  font-family: var(--font-ui, 'Inter Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger-text);
+  background: transparent;
   cursor: pointer;
-  transition: background var(--transition-fast), transform var(--transition-spring), filter var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .settings-nav-quit:hover {
-  background: var(--danger-fill-hover);
-  transform: translateY(-1px);
+  background: rgb(var(--danger-rgb) / 0.12);
 }
 
 .settings-nav-quit:active {
-  transform: translateY(0);
-  filter: brightness(0.94);
+  background: rgb(var(--danger-rgb) / 0.2);
 }
 
-/* ── Page / section (Natively content area) ── */
+/* ── Page / section ── */
 .settings-page-header {
   margin-bottom: var(--space-5);
 }
@@ -568,6 +594,21 @@ html {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+/* The tab's icon in the reference's round badge, level with the title block, so every page opens the same way. */
+.settings-page-icon {
+  display: inline-flex;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--c1) 24%, transparent);
+  background: var(--c3);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-xs);
 }
 
 /* Standard secondary button (.btn-ghost) with a leading icon; sits level with the 24px page title. */
@@ -613,42 +654,65 @@ html {
 }
 
 .settings-page-title {
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: -0.035em;
+  font-family: var(--font-display, 'Manrope Variable', 'Inter Variable', 'Segoe UI', system-ui, sans-serif);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
 }
 
 .settings-page-desc {
-  margin-top: var(--space-1);
-  font-size: 13px;
-  line-height: 1.4;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--text-secondary);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: 400;
 }
 
 .settings-page {
   padding-bottom: 0.25rem;
 }
 
+/* Entrance: the page header and each card rise in one after the other (the reference's staggered motion). The final
+ * keyframe is `transform: none`, so nothing is left transformed once it has settled. */
+@keyframes settingsRise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.settings-page > * {
+  animation: settingsRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.settings-page > :nth-child(2) { animation-delay: 70ms; }
+.settings-page > :nth-child(3) { animation-delay: 140ms; }
+.settings-page > :nth-child(4) { animation-delay: 210ms; }
+.settings-page > :nth-child(5) { animation-delay: 280ms; }
+.settings-page > :nth-child(n + 6) { animation-delay: 350ms; }
+
+
 .settings-row-label {
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 13px;
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
 }
 
 .settings-row-hint {
   margin-top: 3px;
-  max-width: 28rem;
-  font-size: 12px;
-  line-height: 1.35;
+  max-width: 30rem;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--text-secondary);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: 400;
 }
 
 .nat-row-disabled .settings-row-label {
@@ -764,7 +828,7 @@ html {
 .settings-guide-chapter {
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--bg-item-surface);
   padding: 16px 18px;
 }
 
@@ -834,7 +898,7 @@ html {
 
 .help-guide-ul li::marker,
 .help-guide-ol li::marker {
-  color: rgba(255, 255, 255, 0.35);
+  color: var(--control-border);
 }
 
 .help-guide-table-wrap {
@@ -859,7 +923,7 @@ html {
 .help-guide-table th {
   font-weight: 600;
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-item-surface);
 }
 
 .help-guide-table td {
@@ -872,7 +936,7 @@ html {
   overflow-x: auto;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--bg-component);
   padding: 10px 12px;
   font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace);
   font-size: 12px;
@@ -909,7 +973,7 @@ html {
   color: var(--text-primary);
 }
 
-/* Section card — flat bordered group like Natively general tab blocks */
+/* Section card: the reference's card — surface colour, a thin tinted border and a flat 2px lower edge. */
 .glass-panel {
   overflow: hidden;
   border-radius: var(--radius-md);
@@ -928,17 +992,17 @@ html {
 }
 
 .nat-section-head-title {
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 14px;
+  font-family: var(--font-ui, 'Inter Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
 }
 
 .nat-section-head-desc {
   margin-top: var(--space-1);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 400;
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -960,7 +1024,7 @@ html {
   border-bottom: 0;
 }
 
-/* Setting row — Natively flex justify-between py-4 border-b pattern */
+/* Setting row — flex justify-between py-4 border-b pattern */
 .settings-row-tile,
 .nat-row {
   display: flex;
@@ -1046,7 +1110,7 @@ html {
   border: 1px solid var(--control-border);
   background: var(--bg-input);
   padding: 10px var(--space-3);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 13px;
   color: var(--text-primary);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
@@ -1066,7 +1130,7 @@ html {
 .nat-input:focus {
   outline: none;
   border-color: var(--control-border-hover);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 3px var(--bg-item-active);
 }
 
 /* Native selects — standard app-style dropdown (chevron, consistent height) */
@@ -1091,7 +1155,7 @@ select.settings-select:disabled {
 
 select.input-shadow option,
 select.settings-select option {
-  background: #1c1c1f;
+  background: var(--menu-bg);
   color: var(--text-primary);
 }
 
@@ -1122,8 +1186,9 @@ select.settings-select option {
 /* Checkmark dropdown (General answer settings) */
 .checkmark-select {
   position: relative;
-  width: 100%;
-  max-width: 280px;
+  width: 232px;
+  max-width: 100%;
+  flex: 0 0 auto;
   margin-left: auto;
 }
 
@@ -1139,7 +1204,7 @@ select.settings-select option {
   border: 1px solid var(--control-border);
   background: var(--bg-input);
   color: var(--text-primary);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 13px;
   font-weight: 600;
   text-align: left;
@@ -1174,7 +1239,7 @@ select.settings-select option {
   max-height: min(320px, calc(100vh - 24px));
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #52525b transparent;
+  scrollbar-color: var(--control-border) transparent;
 }
 
 .checkmark-select-menu::-webkit-scrollbar,
@@ -1190,13 +1255,13 @@ select.settings-select option {
 
 .checkmark-select-menu::-webkit-scrollbar-thumb,
 .checkmark-select-menu-portal::-webkit-scrollbar-thumb {
-  background: #52525b;
+  background: var(--control-border);
   border-radius: 999px;
 }
 
 .checkmark-select-menu::-webkit-scrollbar-thumb:hover,
 .checkmark-select-menu-portal::-webkit-scrollbar-thumb:hover {
-  background: #71717a;
+  background: var(--control-border-hover);
 }
 
 .checkmark-select-menu::-webkit-scrollbar-button,
@@ -1288,13 +1353,13 @@ select.settings-select option {
 }
 
 .hotkey-combo:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.25);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px;
   border-radius: 6px;
 }
 
 .hotkey-combo-editing .hotkey-keycap {
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: var(--c1);
 }
 
 .hotkey-keycap {
@@ -1304,11 +1369,12 @@ select.settings-select option {
   min-width: 30px;
   height: 30px;
   padding: 0 9px;
-  border-radius: 7px;
-  background: #222226;
-  border: 1px solid #3a3a40;
-  color: #fafafa;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  border-radius: 8px;
+  background: var(--bg-component);
+  border: 1px solid var(--border-muted);
+  box-shadow: var(--shadow-xs);
+  color: var(--text-primary);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
@@ -1335,7 +1401,7 @@ select.settings-select option {
   gap: 2px;
   padding: 3px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--control-border);
   background: var(--bg-input);
 }
 
@@ -1350,11 +1416,12 @@ select.settings-select option {
   background: var(--bg-item-surface);
 }
 
+/* The chosen segment is the accent fill (the reference's selected state), so it reads at a glance. */
 .settings-segmented .settings-chip-active {
-  background: var(--bg-component);
-  border: 1px solid var(--border-muted);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  color: var(--text-primary);
+  background: var(--c1);
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: var(--on-accent);
 }
 
 /* Advance tab — Figma accordion stack (#161618 cards) */
@@ -1395,7 +1462,7 @@ select.settings-select option {
 
 .settings-advance-ai-label {
   margin: 0;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -1482,6 +1549,1811 @@ select.settings-select option {
   color: var(--text-secondary);
 }
 
+/* A button that reads as a link and moves to another settings page (Retrieval -> AI Provider). */
+.settings-link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px; /* WCAG 2.5.8 */
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.settings-link-btn:hover {
+  color: var(--text-secondary);
+}
+
+/* General → Show advanced settings (Process Disguise) */
+.settings-advanced-block {
+  margin: 4px 0 18px;
+}
+
+.settings-advanced-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  margin-left: -10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.settings-advanced-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle-hover);
+}
+
+.settings-advanced-chevron {
+  transition: transform 180ms ease;
+  flex-shrink: 0;
+}
+
+.settings-advanced-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.settings-advanced-body {
+  margin-top: 12px;
+  padding: 4px 0 0;
+}
+
+.settings-advanced-note {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* Process Disguise — 2×2 tiles (reference General UX) */
+.disguise-picker-card {
+  margin-top: 12px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-card, var(--bg-item-surface));
+}
+
+.disguise-picker-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.disguise-picker-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.disguise-picker-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.disguise-picker-desc-sub {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-tertiary);
+}
+
+.disguise-picker-lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warning-text);
+}
+
+.disguise-tile-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.disguise-tile-grid.is-locked {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.disguise-tile {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-muted);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.disguise-tile:hover:not(:disabled) {
+  border-color: var(--border-strong, var(--border-muted));
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+}
+
+.disguise-tile.is-selected {
+  border-color: color-mix(in srgb, var(--accent-primary) 55%, var(--border-muted));
+  background: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-primary) 25%, transparent);
+}
+
+.disguise-tile:disabled {
+  cursor: not-allowed;
+}
+
+.disguise-tile-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: inherit;
+}
+
+.disguise-tile-label {
+  line-height: 1.25;
+}
+
+.settings-version-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+  background: var(--bg-item-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Download progress of an on-device model (Retrieval). Fill and track both come from theme tokens. */
+.settings-progress {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid var(--control-border);
+  background: var(--bg-input);
+}
+
+.settings-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  transition: width var(--duration-base, 200ms) linear;
+}
+
+/* No percentage yet: a full, dimmed bar says "working" without claiming a number. */
+.settings-progress-fill-unknown {
+  width: 100%;
+  opacity: 0.4;
+}
+
+/* On-device model list (Retrieval). Theme tokens only, so it follows light and dark. */
+.settings-model-card {
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-item-surface);
+  padding: var(--space-4) var(--space-4) var(--space-3);
+}
+
+.settings-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.settings-model-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.settings-model-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settings-model-best,
+.settings-model-help {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.settings-model-best strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.settings-model-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.settings-model-search {
+  position: relative;
+  flex: 1 1 14rem;
+  min-width: 12rem;
+}
+
+.settings-model-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+/* The card tints its surface slightly, so the field uses the stronger border token to stay at 3:1 in dark mode. */
+.settings-model-search-input {
+  padding: 7px 10px 7px 32px;
+  font-size: 12.5px;
+  border-color: var(--control-border-hover);
+}
+
+.settings-model-results {
+  margin: var(--space-3) 0 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.settings-model-scroll {
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--bg-card);
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) transparent;
+}
+
+.settings-model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-model-row {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.settings-model-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-model-row:focus {
+  outline: none;
+}
+
+/* The model in use: a solid bar down the left edge plus a faint tint, so it is not colour alone. */
+.settings-model-row-active {
+  background: var(--bg-item-active);
+  box-shadow: inset 3px 0 0 var(--accent-primary);
+}
+
+.settings-model-titleline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.settings-model-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.settings-model-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.settings-model-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+.settings-model-badge-strong {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--on-accent);
+}
+
+.settings-model-meta {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settings-model-summary {
+  margin-top: 4px;
+  max-width: 44rem;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.settings-model-bench,
+.settings-model-note,
+.settings-model-warn {
+  margin-top: 3px;
+  max-width: 44rem;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.settings-model-warn {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.settings-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings-model-btn {
+  min-height: 28px;
+  padding: 4px 12px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+/* One fixed-size place for Download, the progress bar, Remove and its confirm: states swap without moving anything. */
+.settings-model-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 11.5rem;
+  min-height: 30px;
+}
+
+.settings-model-progress {
+  flex: 1 1 auto;
+}
+
+.settings-model-pct,
+.settings-model-state,
+.settings-model-ask {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.settings-model-pct {
+  min-width: 2.4rem;
+  text-align: right;
+}
+
+.settings-model-result {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settings-model-result-error {
+  color: var(--danger-text);
+}
+
+.settings-model-foot {
+  margin-top: var(--space-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.settings-model-empty {
+  padding: 18px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* Intelligence — master card + customize groups */
+.intel-master-card,
+.retrieval-master-card,
+.connector-master-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-item-surface);
+}
+
+.intel-master-head,
+.retrieval-master-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.intel-master-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  background: var(--accent-muted);
+  color: var(--text-primary);
+}
+
+.intel-master-copy,
+.retrieval-master-copy,
+.connector-master-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.intel-master-title,
+.retrieval-master-title,
+.connector-master-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.intel-master-hint,
+.retrieval-master-hint,
+.connector-master-hint {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.connector-master-card {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+.intel-customize-group {
+  margin-top: 8px;
+}
+
+.intel-status-line,
+.retrieval-status-line,
+.connector-master-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.connector-master-status {
+  margin-top: 10px;
+}
+
+.connector-intro-master .connector-master-card {
+  width: 100%;
+}
+
+/* A title over the list of connectors, with how many are set up. */
+.connector-connections-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 2px 0;
+}
+
+.connector-connections-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.connector-connections-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.retrieval-tablist {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  margin: 4px 0 12px;
+  padding: 4px;
+  border: 1px solid var(--border-muted);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-item-surface) 70%, transparent);
+}
+
+.retrieval-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retrieval-tab-active {
+  background: var(--bg-item-surface);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-muted);
+}
+
+.retrieval-tab:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent-primary));
+  outline-offset: 1px;
+}
+
+.retrieval-tabpanel {
+  margin-bottom: 8px;
+}
+
+.retrieval-hero-card,
+.aip-like-card {
+  margin: 0 0 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-muted);
+  border-radius: 12px;
+  background: var(--bg-item-surface);
+}
+
+.retrieval-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.retrieval-hero-row-top {
+  align-items: flex-start;
+}
+
+.retrieval-hero-title {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  color: var(--text-primary);
+}
+
+.retrieval-hero-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.retrieval-hero-footnote {
+  margin-top: 12px;
+  padding-top: 2px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+.retrieval-hero-picker {
+  min-width: 180px;
+}
+
+.retrieval-stage-card {
+  margin: 4px 0 10px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-item-surface);
+  overflow: hidden;
+}
+
+.retrieval-stage-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.retrieval-stage-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 1px;
+  border: 1px solid var(--accent-border);
+  border-radius: 9px;
+  background: var(--accent-muted);
+  color: var(--text-primary);
+}
+
+.retrieval-stage-head > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.retrieval-stage-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.retrieval-stage-summary {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.retrieval-stage-body {
+  padding: 4px 8px 10px;
+}
+
+.retrieval-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+.retrieval-chip-ready {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--on-accent);
+}
+
+.retrieval-last {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.retrieval-last-error {
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
+/* Connectors tab and the Send dialog. Theme tokens only, so it follows light and dark. */
+.connector-intro {
+  padding: var(--space-3) 0 var(--space-2);
+}
+
+.connector-intro p {
+  max-width: 44rem;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.connector-intro strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.connector-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--space-2) 0 var(--space-3);
+  border: 1px solid var(--border-muted);
+  border-radius: 12px;
+  background: var(--bg-item-surface);
+  overflow: hidden;
+}
+
+.connector-card {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.connector-card + .connector-card {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.connector-card-open {
+  background: color-mix(in srgb, var(--bg-item-surface) 70%, var(--bg-card));
+}
+
+.connector-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+}
+
+.connector-row:hover {
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+}
+
+.connector-row:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent-primary));
+  outline-offset: -2px;
+}
+
+/* Brand mark tile — inline SVG marks. */
+.connector-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-muted);
+  border-radius: 10px;
+  background: var(--bg-card);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.connector-tile-light {
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.connector-tile-brand {
+  background: var(--bg-item-surface);
+}
+
+.connector-brand-svg {
+  display: grid;
+  place-items: center;
+}
+
+.connector-brand-svg svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.connector-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.connector-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.connector-summary {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.connector-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.connector-row-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.connector-chevron {
+  flex: none;
+  color: var(--text-tertiary);
+  transition: transform 0.15s ease;
+}
+
+.connector-chevron-open {
+  transform: rotate(90deg);
+}
+
+.connector-toggle {
+  flex: none;
+  min-height: 32px;
+  padding: 6px 14px;
+  font-size: 12px;
+}
+
+.connector-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+
+.connector-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+.connector-chip-ready {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--on-accent);
+}
+
+.connector-hint,
+.connector-last {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.connector-last-error {
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
+.connector-body {
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.connector-body[hidden] {
+  display: none;
+}
+
+/* The card tints its surface slightly, so its fields use the stronger border token to stay at 3:1 in dark mode. */
+.connector-card .input-shadow,
+.send-card .input-shadow {
+  border-color: var(--control-border-hover);
+}
+
+.connector-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  list-style: decimal;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.connector-steps li {
+  margin-top: 4px;
+}
+
+.connector-link-row {
+  margin: 0 0 14px;
+}
+
+.connector-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.connector-field-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.connector-field-help {
+  margin: 6px 0 0;
+}
+
+.connector-error {
+  margin-top: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
+.connector-sends {
+  margin-top: 14px;
+  max-width: 44rem;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.connector-sends strong,
+.connector-connected strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.connector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.connector-btn {
+  min-height: 30px;
+  padding: 5px 14px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.connector-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.connector-ask {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.connector-test-hint {
+  margin: 8px 0 0;
+}
+
+.connector-connected {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.connector-result {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.connector-result-error {
+  color: var(--danger-text);
+}
+
+/* ── Send this recap (a dialog inside the meeting details window) ── */
+.send-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.send-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 30rem;
+  max-height: 100%;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--text-primary);
+}
+
+.send-card:focus {
+  outline: none;
+}
+
+.send-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 18px 8px;
+}
+
+.send-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.send-close {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.send-body {
+  min-height: 0;
+  padding: 4px 18px 12px;
+  overflow-y: auto;
+}
+
+.send-label {
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.send-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.send-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 24px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm, 8px);
+  cursor: pointer;
+}
+
+.send-option-on {
+  border-color: var(--accent-primary);
+  background: var(--bg-item-active);
+}
+
+/* Radio and checkbox drawn from tokens (the native ones ignore the theme and cannot be measured): a 2px border at 3:1,
+ * a filled dot or tick when on. The whole label is the click target, so the 16px box is not the hit area. */
+.send-option input[type='radio'],
+.send-check input[type='checkbox'] {
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 2px solid var(--control-border-hover);
+  background: var(--bg-input);
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.send-option input[type='radio'] {
+  margin-top: 2px;
+  border-radius: 50%;
+}
+
+.send-check input[type='checkbox'] {
+  border-radius: 4px;
+}
+
+.send-option input[type='radio']:checked {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary);
+  box-shadow: inset 0 0 0 2px var(--bg-input);
+}
+
+.send-check input[type='checkbox']:checked {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary);
+}
+
+.send-check input[type='checkbox']:checked::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--bg-card);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.send-option input:disabled,
+.send-check input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.send-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.send-option-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.send-option-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.send-sends {
+  margin-top: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.send-sends strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.send-field {
+  margin-top: 14px;
+}
+
+.send-help,
+.send-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.send-note-strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.send-error {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
+.send-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+
+.send-warning {
+  margin-top: 4px;
+  padding-left: 26px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.send-warning-on {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.send-result-slot {
+  margin-top: 10px;
+}
+
+.send-result {
+  padding: 10px 12px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--bg-item-surface);
+}
+
+.send-result-error {
+  border-color: rgb(var(--danger-rgb) / 0.45);
+  background: rgb(var(--danger-rgb) / 0.09);
+}
+
+.send-result-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.send-result-line {
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.send-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 18px 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.send-btn {
+  min-height: 32px;
+  padding: 6px 16px;
+  font-size: 12px;
+}
+
+.send-body > .send-btn {
+  margin-top: 12px;
+}
+
+/* ── Custom rerank server card (Retrieval tab). Theme tokens only, so it follows light and dark. ── */
+/* The section body gives its direct children no top margin, so the slot carries the gap itself. */
+.rerank-slot {
+  padding-top: 12px;
+}
+
+.rerank-card {
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-item-surface);
+}
+
+/* The card tints its surface slightly, so its fields use the stronger border token (3:1), focused or not. */
+.rerank-card .input-shadow,
+.rerank-card .checkmark-select-trigger,
+.settings-body .rerank-card .input-shadow:focus {
+  border-color: var(--control-border-hover);
+}
+
+.rerank-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.rerank-help {
+  max-width: 44rem;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.rerank-help p + p {
+  margin-top: 6px;
+}
+
+.rerank-problem {
+  margin: 12px 0 0;
+}
+
+.rerank-field {
+  margin-top: 14px;
+}
+
+.rerank-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* Where the passages would go. The words carry the warning (and an icon); the tint only backs them up. */
+.rerank-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.rerank-where-label {
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.rerank-where-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rerank-where-icon {
+  flex: none;
+  align-self: center;
+}
+
+.rerank-where-host {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.rerank-where-warn {
+  border-color: rgb(var(--warning-rgb) / 0.55);
+  background: rgb(var(--warning-rgb) / 0.12);
+}
+
+.rerank-where-refused {
+  border-color: rgb(var(--danger-rgb) / 0.55);
+  background: rgb(var(--danger-rgb) / 0.1);
+}
+
+.rerank-field-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rerank-error {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
+/* The shared select hugs the right edge of a settings row; here it sits under its label like the other fields. */
+.rerank-format .checkmark-select {
+  max-width: 22rem;
+  margin-left: 0;
+}
+
+.rerank-test {
+  margin-top: 16px;
+}
+
+.rerank-test-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 36px;
+}
+
+.rerank-test-result {
+  min-height: 1.45em;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rerank-test-ok {
+  color: var(--text-primary);
+}
+
+.rerank-test-last {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.rerank-test-error {
+  color: var(--danger-text);
+}
+
+/* ── Automatic sending (Connectors tab). Theme tokens only, so it follows light and dark. ── */
+/* The status line keeps the same box in every state (only its colours change), so nothing jumps when it flips. */
+.rule-statusbar {
+  padding-top: 8px;
+}
+
+/* The box bleeds 13px into the gutter so its text lines up with the rest of the section in every state. */
+.rule-status {
+  margin: 0 -13px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rule-status-on {
+  color: var(--text-primary);
+}
+
+.rule-status-paused {
+  border-color: rgb(var(--warning-rgb) / 0.4);
+  background: rgb(var(--warning-rgb) / 0.09);
+  color: var(--text-primary);
+}
+
+/* Always mounted (it is a live region) with room for one line, so a message appearing does not push the list down. */
+.rule-notice {
+  min-height: 24px;
+}
+
+.rule-notice .connector-result {
+  margin-top: 4px;
+}
+
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 0 0;
+  list-style: none;
+}
+
+.rule-item {
+  min-width: 0;
+  margin: 0;
+}
+
+.rule-row {
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-item-surface);
+}
+
+.rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 12px;
+  padding: 12px 14px;
+}
+
+.rule-main {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.rule-name,
+.rule-summary {
+  overflow-wrap: anywhere;
+}
+
+.rule-summary {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rule-warn {
+  margin-top: 8px;
+}
+
+.rule-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 2px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-secondary);
+}
+
+.rule-chip-warn {
+  border-color: rgb(var(--warning-rgb) / 0.55);
+  background: rgb(var(--warning-rgb) / 0.12);
+  color: var(--text-primary);
+}
+
+.rule-chip-sent {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--on-accent);
+}
+
+.rule-chip-failed {
+  border-color: rgb(var(--danger-rgb) / 0.55);
+  background: rgb(var(--danger-rgb) / 0.1);
+  color: var(--danger-text);
+}
+
+.rule-chip-skipped {
+  border-color: var(--control-border-hover);
+  color: var(--text-secondary);
+}
+
+.rule-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.rule-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
+}
+
+.rule-switch-text {
+  min-width: 22px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.rule-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* Paused: the list looks switched off (dashed, no fill, quieter text) without lowering contrast, and stays editable. */
+.rule-list-paused .rule-row {
+  border-style: dashed;
+  background: transparent;
+}
+
+.rule-list-paused .connector-name {
+  color: var(--text-secondary);
+}
+
+.rule-list-paused .connector-tile {
+  border-color: var(--control-border);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.rule-empty {
+  padding: 8px 0 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.rule-add,
+.rule-create,
+.rule-log-actions {
+  padding-top: 12px;
+}
+
+.rule-add .connector-actions,
+.rule-log-actions .connector-actions {
+  margin-top: 0;
+}
+
+.rule-log-actions .connector-test-hint {
+  margin-top: 8px;
+}
+
+.rule-limit {
+  margin: 0;
+}
+
+/* The add / edit form is a card in the page. Its fields use the stronger border token to stay at 3:1 on the tint. */
+.rule-form {
+  padding: 14px 16px 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-item-surface);
+}
+
+.rule-form .input-shadow {
+  border-color: var(--control-border-hover);
+}
+
+/* The light theme's own focus rule paints a fainter border; a focused field keeps the stronger one (the form opens with the select focused). */
+.settings-body .rule-form .input-shadow:focus {
+  border-color: var(--control-border-hover);
+}
+
+.rule-form-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.rule-field {
+  margin-top: 14px;
+}
+
+/* A label is inline by default; as a heading above its control it needs the block (the margin below it). */
+.rule-field > .send-label {
+  display: block;
+}
+
+.rule-fieldset {
+  min-width: 0;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.rule-fieldset legend {
+  padding: 0;
+}
+
+.rule-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 16px;
+}
+
+.rule-modes .send-check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rule-number {
+  width: 7rem;
+}
+
+.rule-sends {
+  max-width: 44rem;
+  margin-top: 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.rule-sends strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.rule-consent {
+  padding: 10px 12px;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+}
+
+.rule-save-error {
+  margin-top: 12px;
+}
+
+/* Recent automatic sends: one row per send, newest first. */
+.rule-log {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule-log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rule-log-row:first-child {
+  border-top: 0;
+}
+
+.rule-log-row .rule-chip {
+  flex: none;
+  justify-content: center;
+  width: 76px;
+  margin-top: 1px;
+}
+
+.rule-log-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rule-log-line {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.rule-log-line strong {
+  font-weight: 700;
+}
+
+.rule-log-meta {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.rule-log-fail {
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
 .settings-advance-ai-model-row {
   display: flex;
   align-items: center;
@@ -1493,6 +3365,32 @@ select.settings-select option {
   min-width: 180px;
   max-width: 280px;
   flex-shrink: 0;
+}
+
+/* Connector tool marks (brand-tint accents; kept outside the token-only Connectors CSS slice). */
+.connector-tile-gmail {
+  background: rgba(234, 67, 53, 0.16);
+  color: #ea4335;
+}
+.connector-tile-slack {
+  background: rgba(74, 21, 75, 0.16);
+  color: #4a154b;
+}
+.connector-tile-notion {
+  background: rgba(55, 53, 47, 0.14);
+  color: var(--text-primary);
+}
+.connector-tile-hubspot {
+  background: rgba(255, 122, 89, 0.16);
+  color: #ff7a59;
+}
+.connector-tile-affinity {
+  background: rgba(46, 125, 246, 0.14);
+  color: #2e7df6;
+}
+.connector-tile-webhook {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
 }
 
 .settings-advance-ai-actions {
@@ -1561,13 +3459,13 @@ select.settings-select option {
 }
 
 .settings-advance-card > .settings-advance-summary .font-semibold {
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 .settings-advance-nested.settings-advance-card > .settings-advance-summary .font-semibold {
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: -0.015em;
@@ -1575,7 +3473,7 @@ select.settings-select option {
 
 .settings-advance-group-label {
   margin: 12px 0 4px;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -1623,61 +3521,60 @@ select.settings-select option {
 .btn-ghost,
 .nat-btn-secondary {
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-component);
+  border: 1px solid var(--border-muted);
+  background: var(--bg-card);
   padding: 8px 14px;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
-  font-size: 12px;
-  font-weight: 600;
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 700;
   color: var(--text-primary);
   transition: var(--transition-interactive);
   backdrop-filter: none;
-  box-shadow: none;
+  box-shadow: var(--shadow-xs);
 }
 
 .btn-ghost:hover,
 .nat-btn-secondary:hover {
-  background: var(--bg-input);
-  border-color: var(--border-muted);
+  background: color-mix(in srgb, var(--c1) 6%, var(--ca));
+  border-color: var(--control-border);
 }
 
+/* The primary button is the accent fill, like the reference's profile card. */
 .btn-glow,
 .nat-btn-primary {
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #fafafa;
+  border: 1px solid transparent;
+  background: var(--c1);
   padding: 10px 18px;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 13px;
   font-weight: 700;
-  color: #09090b;
-  box-shadow: none;
-  transition: background-color var(--transition-fast), opacity var(--transition-fast);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-xs);
+  transition: background-color var(--transition-fast), opacity var(--transition-fast), transform var(--transition-spring);
 }
 
 .btn-glow:hover,
 .nat-btn-primary:hover {
-  background: #e4e4e7;
+  background: var(--accent-hover);
 }
 
 /* Same 3D Quit red as notch (Delete data, confirm dialogs, etc.) */
 .btn-danger {
   border-radius: var(--radius-sm);
-  border: var(--danger-rim, 1px solid rgba(255, 255, 255, 0.2));
-  border-top-color: var(--danger-rim-top, rgba(255, 255, 255, 0.34));
-  background: var(--danger-fill);
+  border: 1px solid transparent;
+  background: var(--danger-fill-flat);
   padding: var(--space-2) var(--space-4);
   font-size: 13px;
   font-weight: 600;
-  color: var(--danger-on, #fff);
-  box-shadow: var(--danger-shadow);
+  color: #ffffff;
+  box-shadow: var(--shadow-xs);
   transition: var(--transition-interactive);
 }
 
 .btn-danger:hover {
-  background: var(--danger-fill-hover);
-  color: var(--danger-on, #fff);
-  transform: translateY(-1px);
+  background: var(--danger-fill-flat-hover);
+  color: #ffffff;
 }
 
 .text-danger {
@@ -1685,7 +3582,6 @@ select.settings-select option {
 }
 
 .btn-danger:active {
-  transform: translateY(0);
   filter: brightness(0.94);
 }
 
@@ -1753,13 +3649,14 @@ select.settings-select option {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--text-primary);
+  background: var(--c1);
   transform: scale(0);
   transition: transform var(--transition-fast);
 }
 
 .select-row-radio:checked {
-  border-color: var(--text-primary);
+  border-color: var(--c1);
+  background: color-mix(in srgb, var(--c1) 14%, transparent);
 }
 
 .select-row-radio:checked::before {
@@ -1943,10 +3840,10 @@ select.settings-select option {
 /* Chips / segmented */
 .settings-chip {
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-muted);
   background: var(--bg-input);
   padding: 8px 12px;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -1960,9 +3857,9 @@ select.settings-select option {
 }
 
 .settings-chip-active {
-  border-color: var(--accent-border);
-  background: var(--bg-item-active);
-  color: var(--accent-text);
+  border-color: var(--c1);
+  background: var(--c1);
+  color: var(--on-accent);
   font-weight: 700;
 }
 
@@ -1971,11 +3868,11 @@ select.settings-select option {
   font-size: 11px;
 }
 
-/* Field labels — sentence case like Natively, not shouty uppercase */
+/* Field labels — sentence case, not shouty uppercase */
 .settings-field-label {
   display: block;
   margin-bottom: 6px;
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
@@ -2026,7 +3923,7 @@ select.settings-select option {
   filter: brightness(0.94);
 }
 
-/* Profile modes — Natively Intelligence / modes split panel */
+/* Profile modes — Intelligence / modes split panel */
 .settings-root .profile-modes-root {
   min-height: 460px;
   border: 1px solid var(--border-subtle);
@@ -2165,7 +4062,7 @@ select.settings-select option {
   border: 1px solid var(--border-muted);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-elevation-3);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   transform: translateX(-50%);
   animation: settingsToastIn var(--duration-base) var(--ease-out) both;
 }
@@ -2345,7 +4242,7 @@ input[type='range']:focus-visible,
   background: var(--bg-elevated);
   box-shadow: var(--shadow-elevation-2, var(--shadow-elevation-3));
   color: var(--text-primary);
-  font-family: var(--font-ui, 'Poppins', 'Segoe UI', Roboto, system-ui, sans-serif);
+  font-family: var(--font-ui, 'Manrope Variable', 'Segoe UI', Roboto, system-ui, sans-serif);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;

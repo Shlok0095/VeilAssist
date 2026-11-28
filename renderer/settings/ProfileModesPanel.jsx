@@ -14,6 +14,21 @@ const MODES = [
     detail: 'Decisions, notes, and action items. No resume.',
   },
   {
+    id: 'mode-sales',
+    name: 'Sales',
+    detail: 'Discovery, objections, and next steps with a buyer.',
+  },
+  {
+    id: 'mode-recruiting',
+    name: 'Recruiting',
+    detail: 'You are interviewing a candidate. Structured follow-ups.',
+  },
+  {
+    id: 'mode-lecture',
+    name: 'Lecture',
+    detail: 'Capture concepts and short summaries from training.',
+  },
+  {
     id: 'mode-general',
     name: 'General',
     detail: 'Everyday help. No resume.',
@@ -21,9 +36,8 @@ const MODES = [
 ]
 
 /**
- * Pick the active mode. One choice among three, so it is a radio group: a native radio per card (one Tab stop,
- * arrow keys move it) shown as the same dot the resume list uses, instead of a tick. The card is a label, so the
- * whole card picks. Colours come from theme tokens: the old white-tinted border/fill disappeared in light mode.
+ * Pick the active mode. Built-in modes only (no create/delete). Radio group: one Tab stop,
+ * arrow keys move selection. Colours come from theme tokens.
  */
 export default function ProfileModesPanel({ activeContextPromptId, onSelectPrompt }) {
   return (

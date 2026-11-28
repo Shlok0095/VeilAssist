@@ -4,8 +4,9 @@
 // Imported by every renderer entry; safe to use in any component.
 
 import React, { useEffect, useState, useCallback } from 'react'
-import appLogoFallback from '../../logo.png'
-import overlayLogoFallback from '../../overlaylogo.png'
+// Right-sized copies of logo.png / overlaylogo.png (scripts/make-brand-derivatives.mjs); the 1024 px masters are not bundled.
+import appLogoFallback from './brand/logo-192.png'
+import overlayLogoFallback from './brand/overlaylogo-128.png'
 
 const DEFAULT_BRAND = {
   name: 'VeilAssist',

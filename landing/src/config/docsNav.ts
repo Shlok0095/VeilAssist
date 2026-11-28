@@ -74,7 +74,7 @@ export const DOC_PAGES: DocPage[] = [
   {
     slug: 'intelligence-and-memory',
     title: 'Intelligence and memory',
-    lede: 'Smart routing, LTM, vector memory, search, Hindsight.',
+    lede: 'Smart features, recall of saved meetings, Smart retrieval, clearing memory.',
     markdown: intelligence,
     group: 'Configuration',
   },

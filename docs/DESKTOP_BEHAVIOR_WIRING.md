@@ -187,10 +187,11 @@ Plus **`## MODE SESSION RULES — INTERVIEW`** (first person, speakable answers,
 
 | Trigger | `promptMode` | Screen capture | Primary context |
 |---------|--------------|----------------|-----------------|
-| Auto-answer (speech) | `audio` | Yes if provider supports vision & `noScreen` false | Transcript-led; screen is supplementary |
-| **Ctrl+Enter** | `screen` (if no competing speech) | Yes (pre-capture on hotkey) | Screen-led |
-| **Ctrl+Shift+Enter** | `audio` | **No** (`noScreen: true`) | Audio/text only |
-| Typed question + Enter | `typed` | Optional | Typed question primary |
+| Auto-answer (speech) | `audio` | **No** (`noScreen`) | Transcript-only |
+| **Ctrl+H** | — | Queue only | Take screenshot (no model) |
+| **Ctrl+Enter** | `screen` if queue has frames, else `audio` | Queue only (no live capture) | Process screenshots / ask |
+| **Ctrl+Shift+Enter** | `screen` | Full-screen capture then ask immediately | Capture the whole screen and send |
+| Typed question + Enter | `typed` | Queue if present | Typed question primary |
 | Action chips | typed + screen | Yes (`noScreen: false`) | Chip prompt |
 
 **Session gate:** Listen toggle must be **ON** for overlay Ask/hotkeys (except global chat).

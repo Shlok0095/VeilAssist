@@ -10,11 +10,11 @@
 
 ## 1. Executive Summary
 
-VeilAssist is a **local-first Electron 34** desktop meeting assistant (Cluely/Natively-style): frameless always-on-top overlay, dual-channel audio (mic + Windows loopback), local Moonshine/Whisper STT and/or cloud streaming STT, on-demand vision screenshots into multi-provider streaming chat, and hybrid memory (electron-store meetings + SQLite/sqlite-vec semantic recall).
+VeilAssist is a **local-first Electron 34** desktop meeting assistant: frameless always-on-top overlay, dual-channel audio (mic + Windows loopback), local Moonshine/Whisper STT and/or cloud streaming STT, on-demand vision screenshots into multi-provider streaming chat, and hybrid memory (electron-store meetings + SQLite/sqlite-vec semantic recall).
 
 It is **not** a React→remote-backend SaaS app. Orchestration lives in a monolithic `main/index.js` plus `lib/*` services. Desktop UI is **React JSX** (not TypeScript). **Rust layer: MISSING — evaluated for the audio DSP path and deliberately declined on profiling evidence** (§7), not merely absent. Native work uses Electron APIs, `koffi`→Win32, `better-sqlite3`/`sqlite-vec`, and ONNX via `@huggingface/transformers`.
 
-Production-relevant gaps vs a hardened Cluely-class stack, as of the original audit: unrestricted preload IPC, STT API keys returned to the overlay renderer, ScriptProcessor PCM on the audio thread, no formal SQL migrations for meetings, dead OCR/screenshot-queue→LLM paths, and no Rust/native real-time audio core. **The first, second, and fifth of those are now resolved** (IPC allowlist, STT key isolation, dead-path removal — §13/§14/§19); the rest remain open and are tracked as such below.
+Production-relevant gaps vs a hardened always-on-top overlay stack, as of the original audit: unrestricted preload IPC, STT API keys returned to the overlay renderer, ScriptProcessor PCM on the audio thread, no formal SQL migrations for meetings, dead OCR/screenshot-queue→LLM paths, and no Rust/native real-time audio core. **The first, second, and fifth of those are now resolved** (IPC allowlist, STT key isolation, dead-path removal — §13/§14/§19); the rest remain open and are tracked as such below.
 
 ---
 
@@ -50,7 +50,7 @@ shadowassist-v2/
 ├── main/                 # Electron main process (index.js, dockPolicy.js)
 ├── lib/                  # Local services: STT, AI, store, memory, capture, hotkeys
 ├── renderer/             # Vite multi-window React sources
-│   ├── overlay/          # Primary Cluely-style HUD
+│   ├── overlay/          # Primary always-on-top HUD
 │   ├── settings/         # Settings UI
 │   ├── onboarding/, consent/, quit-confirm/
 │   ├── meeting-toast/, launcher/, global-chat/
@@ -420,7 +420,7 @@ No root `test/` directory for desktop; tests live under `scripts/`.
 
 ---
 
-## 18. Cluely/Natively Compatibility
+## 18. Feature Compatibility
 
 | Capability | Status |
 |------------|--------|

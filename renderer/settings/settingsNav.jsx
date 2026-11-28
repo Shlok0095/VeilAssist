@@ -2,26 +2,12 @@
 // Sidebar — grouped navigation rail with in-window search and the one global save indicator.
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
-import {
-  Bot,
-  CircleHelp,
-  Info,
-  Keyboard,
-  LayoutTemplate,
-  LogOut,
-  Mic,
-  Monitor,
-  Search,
-  Shield,
-  SlidersHorizontal,
-  Smartphone,
-  Video,
-  X,
-} from 'lucide-react'
+import { ChevronRight, LogOut, Search, X } from './icons'
 import { createIpcShim } from '../shared/ipcShim'
 import AppIcon from '../shared/AppIcon'
 import { useBrand } from '../shared/branding'
 import { searchSettings } from './settingsRegistry'
+import { TAB_ICONS, TAB_ICONS_ACTIVE } from './tabIcons.js'
 import {
   ADVANCE_SECTION_TABS,
   LEGACY_ADVANCE_TAB_IDS,
@@ -34,24 +20,10 @@ import {
 
 const ipc = createIpcShim()
 
-/** @typedef {{ id: string, label: string, icon: import('lucide-react').LucideIcon, group: string }} SettingsTab */
-
-const TAB_ICONS = {
-  profile: LayoutTemplate,
-  ai: Bot,
-  audio: Mic,
-  display: SlidersHorizontal,
-  overlay: Monitor,
-  keybinds: Keyboard,
-  meetings: Video,
-  phone: Smartphone,
-  privacy: Shield,
-  help: CircleHelp,
-  about: Info,
-}
+/** @typedef {{ id: string, label: string, icon: import('react').ComponentType<{ size?: number | string, className?: string }>, group: string }} SettingsTab */
 
 /** @type {SettingsTab[]} */
-export const SETTINGS_TABS = SETTINGS_TAB_DEFS.map((t) => ({ ...t, icon: TAB_ICONS[t.id] }))
+export const SETTINGS_TABS = SETTINGS_TAB_DEFS.map((t) => ({ ...t, icon: TAB_ICONS[t.id], iconActive: TAB_ICONS_ACTIVE[t.id] }))
 
 export const SETTINGS_TAB_LABELS = Object.fromEntries(SETTINGS_TABS.map((t) => [t.id, t.label]))
 
@@ -168,7 +140,11 @@ function NavSearch({ onPick }) {
   )
 }
 
-export function SettingsNav({ activeTab, onSelectTab }) {
+/** The profile page is reached through the card at the foot of the rail, like the reference's profile card, so it is
+ *  not repeated as a list row. */
+const PROFILE_TAB_ID = 'profile'
+
+export function SettingsNav({ activeTab, onSelectTab, compact = false, profile = null }) {
   const { name } = useBrand()
   const quit = () => {
     ipc?.send('app-quit')
@@ -178,6 +154,7 @@ export function SettingsNav({ activeTab, onSelectTab }) {
   const groups = useMemo(() => {
     const out = []
     for (const tab of SETTINGS_TABS) {
+      if (tab.id === PROFILE_TAB_ID) continue
       const last = out[out.length - 1]
       if (last && last.name === tab.group) last.tabs.push(tab)
       else out.push({ name: tab.group, tabs: [tab] })
@@ -185,8 +162,23 @@ export function SettingsNav({ activeTab, onSelectTab }) {
     return out
   }, [])
 
+  const navIconSize = compact ? 16 : 20
+  // The avatar shows the initials of the active resume's name; with no resume yet it shows a person.
+  const profileName = String(profile?.name || '').trim()
+  const hasProfileName = !!profileName && profileName !== 'Your profile'
+  const initials = hasProfileName
+    ? profileName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => Array.from(w)[0].toUpperCase())
+        .join('')
+    : ''
+  const ProfileIcon = TAB_ICONS[PROFILE_TAB_ID]
+  const profileActive = normalizedActive === PROFILE_TAB_ID
+
   return (
-    <nav className="settings-nav" aria-label="Settings sections">
+    <nav className={`settings-nav${compact ? ' settings-nav--compact' : ''}`} aria-label="Settings sections">
       <h1 className="settings-nav-title">Settings</h1>
 
       <NavSearch onPick={onSelectTab} />
@@ -194,7 +186,8 @@ export function SettingsNav({ activeTab, onSelectTab }) {
       <div className="settings-nav-list">
         {groups.map((group, gi) => (
           <div key={group.name} role="group" aria-labelledby={`settings-nav-group-${gi}`} className="settings-nav-group-block">
-            <p id={`settings-nav-group-${gi}`} className="settings-nav-group">
+            {/* The group name is for screen readers; sighted users get a divider between groups (keeps all tabs on screen). */}
+            <p id={`settings-nav-group-${gi}`} className="settings-nav-group sr-only">
               {group.name}
             </p>
             {group.tabs.map((t) => {
@@ -207,8 +200,10 @@ export function SettingsNav({ activeTab, onSelectTab }) {
                   aria-current={active ? 'page' : undefined}
                   className={`settings-nav-btn ${active ? 'settings-nav-btn-active' : ''}`}
                 >
-                  <AppIcon icon={t.icon} size={16} strokeWidth={1.75} className="text-current opacity-90" />
-                  <span>{t.label}</span>
+                  <span className="settings-nav-icon" aria-hidden="true">
+                    <AppIcon icon={active ? t.iconActive : t.icon} size={navIconSize} />
+                  </span>
+                  <span className="settings-nav-label">{t.label}</span>
                 </button>
               )
             })}
@@ -217,8 +212,23 @@ export function SettingsNav({ activeTab, onSelectTab }) {
       </div>
 
       <div className="settings-nav-footer">
+        <button
+          type="button"
+          onClick={() => onSelectTab(PROFILE_TAB_ID)}
+          aria-current={profileActive ? 'page' : undefined}
+          className={`settings-profile-card${profileActive ? ' settings-profile-card-active' : ''}`}
+        >
+          <span className="settings-profile-avatar" aria-hidden="true">
+            {initials || <AppIcon icon={ProfileIcon} size={compact ? 14 : 18} />}
+          </span>
+          <span className="settings-profile-text">
+            <span className="settings-profile-name">{profile?.name || 'Your profile'}</span>
+            <span className="settings-profile-detail">{profile?.detail || 'Set up your profile'}</span>
+          </span>
+          <AppIcon icon={ChevronRight} size={18} className="settings-profile-chevron" />
+        </button>
         <button type="button" onClick={quit} className="settings-nav-quit">
-          <AppIcon icon={LogOut} size={16} strokeWidth={1.75} />
+          <AppIcon icon={LogOut} size={16} />
           <span>Quit {name}</span>
         </button>
       </div>

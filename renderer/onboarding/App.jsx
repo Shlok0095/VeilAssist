@@ -13,6 +13,7 @@ import {
   SegmentedControl,
   ToggleSwitch,
 } from '../settings/SettingsComponents'
+import { ONBOARDING_TEST_FAILED, saveOnboardingChoice } from './onboardingFlow'
 
 const ipc = createIpcShim()
 
@@ -44,6 +45,8 @@ export default function Onboarding() {
   const [apiKey, setApiKey] = useState('')
   const [testResult, setTestResult] = useState(null)
   const [testing, setTesting] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [byok, setByok] = useState({ b1: false, b2: false })
 
   const current = PROVIDERS.find((p) => p.id === provider) || PROVIDERS[0]
@@ -60,24 +63,34 @@ export default function Onboarding() {
     }
     setTesting(true)
     setTestResult(null)
-    const r = await ipc.invoke('test-api', provider, apiKey.trim())
-    setTestResult(r)
-    setTesting(false)
+    try {
+      const r = await ipc.invoke('test-api', provider, apiKey.trim())
+      setTestResult(r)
+    } catch (e) {
+      // The test could not run at all (no bridge, or the call failed): say so instead of leaving the button stuck.
+      setTestResult({ success: false, error: ONBOARDING_TEST_FAILED })
+    } finally {
+      setTesting(false)
+    }
   }
 
   const save = (k, v) => ipc?.invoke('set-store', k, v)
 
   const saveAndLaunch = async () => {
-    if (!canStart || !ipc) return
-    const keyName = provider === 'groq' ? 'groqKey' : provider === 'nvidia' ? 'nvidiaKey' : 'apiKey'
+    if (!canStart || !ipc || saving) return
+    setSaving(true)
+    setSaveError('')
     try {
-      await save('provider', provider)
-      await save(keyName, apiKey.trim())
-      await save('hasCompletedOnboarding', true)
-    } catch (e) {
-      console.error('save onboarding', e)
+      const result = await saveOnboardingChoice(save, provider, apiKey)
+      if (!result.ok) {
+        // Stay on this window: carrying on without a saved key would leave nothing to ask with.
+        setSaveError(result.error)
+        return
+      }
+      ipc.send('complete-onboarding')
+    } finally {
+      setSaving(false)
     }
-    ipc.send('complete-onboarding')
   }
 
   const skipOnboarding = async () => {
@@ -109,6 +122,7 @@ export default function Onboarding() {
                     setProvider(id)
                     setApiKey('')
                     setTestResult(null)
+                    setSaveError('')
                   }}
                 />
               </SettingsRow>
@@ -131,6 +145,7 @@ export default function Onboarding() {
                     onChange={(e) => {
                       setApiKey(e.target.value)
                       setTestResult(null)
+                      setSaveError('')
                     }}
                     placeholder={current.placeholder}
                     autoComplete="off"
@@ -169,12 +184,17 @@ export default function Onboarding() {
               <button
                 type="button"
                 onClick={saveAndLaunch}
-                disabled={!canStart}
+                disabled={!canStart || saving}
                 title={!canStart ? 'Turn on both acknowledgments, enter your key, and run Test until it succeeds' : ''}
                 className="nat-btn-primary w-full py-2.5 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-35"
               >
-                Start {name}
+                {saving ? 'Saving…' : `Start ${name}`}
               </button>
+              {saveError ? (
+                <p role="alert" className="text-center text-[12px] text-danger">
+                  {saveError}
+                </p>
+              ) : null}
               <button
                 type="button"
                 onClick={skipOnboarding}

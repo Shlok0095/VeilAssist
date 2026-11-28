@@ -2,23 +2,23 @@
 
 ## Download options
 
-- **Installer (`VeilAssist-Setup.exe`)** — Classic wizard: license, install folder, Start menu and optional desktop shortcut. Does not auto-launch when you click Finish; open VeilAssist from the shortcut.
-- **Portable (`VeilAssist.exe`)** — Single file, no install wizard. Good for USB or locked-down machines.
+- **Installer (`VeilAssistSetup<version>.exe`)** — Classic wizard: license, install folder, Start menu and optional desktop shortcut. Does not auto-launch when you click Finish; open VeilAssist from the shortcut.
+- **Portable (`VeilAssist<version>.exe`)** — Single file, no install wizard. Good for USB or locked-down machines.
 
-Download from the website header or [GitHub Releases (latest-stag)](https://github.com/Shlok0095/VeilAssist/releases/tag/latest-stag). Verify **SHA256SUMS.txt** when SmartScreen or antivirus flags the file.
+Download from the website's download page, which lists both builds. If SmartScreen or antivirus flags the file, compare its checksum with the published **SHA256SUMS.txt**.
 
 ## First launch: consent
 
 On a new install (or after a consent/data-epoch update), you must complete the **legal consent** screen before anything else runs.
 
 1. Read and accept all required checkboxes.
-2. Use **Open Terms / Privacy / License** to view bundled legal text in your default app.
+2. Use the **Terms of Use**, **Privacy** and **License** buttons to read the bundled legal text in your default app.
 
 ## Onboarding: API keys
 
 After consent, **onboarding** opens:
 
-1. Choose a provider (Groq, OpenAI, NVIDIA NIM, and others available in full Settings later).
+1. Choose **NVIDIA NIM** or **OpenAI**. Every other provider (Groq, Anthropic, Google Gemini, OpenRouter, DeepSeek, Custom) is in **Settings → AI Providers** afterwards.
 2. Paste **your own** API key — nothing is bundled or downloaded from GitHub.
 3. Run **Test** until the connection succeeds.
 4. Acknowledge BYOK statements.
@@ -42,20 +42,20 @@ Closing or hiding the overlay does **not** quit VeilAssist. The app keeps runnin
 | **Start / Stop Phone Mirror** | Android USB mirror via scrcpy (when adb/scrcpy installed) |
 | **Quit** | Fully exit the app |
 
-Double-click the tray icon to toggle the overlay.
+Click the tray icon once to show or hide the overlay. Right-click it for this menu.
 
 ## Single instance
 
 Only one copy of VeilAssist runs at a time. If you launch it again, a dialog reminds you it is already running in the tray.
 
-## Open at login
+## Open when you log in
 
-**Settings → General → Open at login** — starts VeilAssist hidden in the tray when you sign in to Windows.
+**Settings → General → Open when you log in** — starts VeilAssist hidden in the tray when you sign in to Windows.
 
 ## Uninstall
 
 - **Installer build** — Windows Settings → Apps → VeilAssist, or `Uninstall VeilAssist` from the install folder.
-- **Portable** — Delete `VeilAssist.exe`. Optionally remove `%AppData%\VeilAssist-v2` for a clean slate (Settings → Privacy → Delete all data does this from inside the app).
+- **Portable** — Delete `VeilAssist.exe`. Optionally remove `%AppData%\VeilAssist-v2` for a clean slate (Settings → Privacy → Delete all my data does this from inside the app).
 
 ## Task Manager shows “Electron” (development only)
 

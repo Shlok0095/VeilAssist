@@ -97,8 +97,10 @@ for (const needle of [
   'accept-mode-suggestion',
   'dismiss-mode-suggestion',
   'mode-suggestion',
-  'buildPromptFromStarterTemplate',
-  'hindsight.hybridRecall',
+  // detected meeting types map to the built-in modes (no starter-template provisioning in main any more)
+  'builtinIdForDetectorTemplate',
+  // past-meeting recall goes through the saved-recap search
+  'searchMeetingSessions',
 ]) {
   if (!mainSrc.includes(needle)) {
     console.error(`FAIL  main/index.js missing ${needle}`)

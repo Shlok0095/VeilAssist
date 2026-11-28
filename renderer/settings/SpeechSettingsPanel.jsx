@@ -18,7 +18,7 @@ import {
   ToggleSwitch,
 } from './SettingsComponents'
 import { MEETING_LANGUAGES } from '../shared/interviewSettings'
-import { describeLocalModelStatus } from './settingsFormatters'
+import { describeLocalModelStatus, validateAzureLocale, validateNvidiaFunctionId } from './settingsFormatters'
 
 const ipc = createIpcShim()
 
@@ -39,6 +39,14 @@ const PROCESSING_OPTIONS = [
   { id: 'local', label: 'Local' },
   { id: 'cloud', label: 'Cloud' },
 ]
+
+const RESPONSIVENESS_OPTIONS = [
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'fast', label: 'Fast' },
+]
+
+// These settings are read once when Listen starts, so a change does not touch a session that is already running.
+const NEXT_LISTEN_NOTE = 'Applies the next time you start Listening.'
 
 function sharedKeyHint(sttProvider) {
   if (!['groq', 'openai', 'nvidia'].includes(sttProvider)) return null
@@ -89,6 +97,11 @@ export default function SpeechSettingsPanel({
   const [audioInputs, setAudioInputs] = useState([])
   const [namesHidden, setNamesHidden] = useState(false)
   const [localModelInfo, setLocalModelInfo] = useState(null)
+  const [transcriptionPaused, setTranscriptionPaused] = useState(false)
+  // Friendly errors for the advanced overrides (a value that fails its check is never saved).
+  const [advancedErrors, setAdvancedErrors] = useState({ nvidia: '', azure: '' })
+  // Bumped by Reset so an advanced field that still shows a rejected entry starts over from the saved value.
+  const [resetNonce, setResetNonce] = useState(0)
 
   // List devices WITHOUT opening the microphone. Labels are blank until the user has granted mic
   // permission once; "Show device names" is the explicit, user-initiated way to ask for it.
@@ -119,6 +132,24 @@ export default function SpeechSettingsPanel({
     navigator.mediaDevices?.addEventListener?.('devicechange', refreshAudioDevices)
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', refreshAudioDevices)
   }, [refreshAudioDevices])
+
+  useEffect(() => {
+    if (!ipc) return undefined
+    let cancelled = false
+    ipc
+      .invoke('transcription:get-paused')
+      .then((r) => {
+        if (!cancelled) setTranscriptionPaused(r?.paused === true)
+      })
+      .catch(() => {})
+    const unsub = ipc.on?.('transcription-paused', (_e, payload) => {
+      setTranscriptionPaused(payload?.paused === true)
+    })
+    return () => {
+      cancelled = true
+      unsub?.()
+    }
+  }, [])
 
   useEffect(() => {
     if (sttModeUi !== 'local' || !ipc) return undefined
@@ -167,6 +198,18 @@ export default function SpeechSettingsPanel({
     onSave(key, value)
   }
 
+  // Advanced text overrides: validate loosely, save only a valid (or empty) value, otherwise explain.
+  const commitAdvanced = (which, key, validate) => (text) => {
+    const check = validate(text)
+    setAdvancedErrors((prev) => (prev[which] === (check.ok ? '' : check.error) ? prev : { ...prev, [which]: check.ok ? '' : check.error }))
+    if (check.ok) patchAndSave(key, check.value)
+  }
+
+  // A stale error must not follow the person to another provider (the field itself restarts from the saved value).
+  useEffect(() => {
+    setAdvancedErrors({ nvidia: '', azure: '' })
+  }, [sttProvider, sttModeUi])
+
   // The page's single "Reset to default": microphone first, then speech recognition.
   const resetAll = async () => {
     await onAudioEnabledChange?.(SETTINGS_DEFAULTS.audioEnabled)
@@ -176,6 +219,11 @@ export default function SpeechSettingsPanel({
 
     await onSttModeChange?.(SETTINGS_DEFAULTS.sttMode)
     patchAndSave('localSttModelPreference', SETTINGS_DEFAULTS.localSttModelPreference)
+    patchAndSave('sttResponsiveness', SETTINGS_DEFAULTS.sttResponsiveness)
+    patchAndSave('nvidiaNimFunctionId', SETTINGS_DEFAULTS.nvidiaNimFunctionId)
+    patchAndSave('azureSpeechLanguage', SETTINGS_DEFAULTS.azureSpeechLanguage)
+    setAdvancedErrors({ nvidia: '', azure: '' })
+    setResetNonce((n) => n + 1)
   }
 
   const cloudModelRows = snap && isCloud ? (
@@ -213,6 +261,24 @@ export default function SpeechSettingsPanel({
           />
         </SettingsRow>
       ) : null}
+      {isCloud ? (
+        <SettingsRow
+          label="Speaker labels"
+          hint={
+            sttProvider === 'deepgram' || sttProvider === 'soniox'
+              ? `Word-level voices on system audio (${sttProvider === 'soniox' ? 'Soniox' : 'Deepgram'}). Mic stays Me. ${NEXT_LISTEN_NOTE}`
+              : `Me vs Participant from mic/system channels; on long gaps, system audio advances Speaker 1, 2, … (best effort for ${sttProvider || 'this provider'}). ${NEXT_LISTEN_NOTE}`
+          }
+          anchor="speaker-diarization"
+          disabled={micOff}
+        >
+          <ToggleSwitch
+            checked={snap?.speakerDiarizationEnabled === true}
+            onChange={(v) => patchAndSave('speakerDiarizationEnabled', v === true)}
+            disabled={micOff}
+          />
+        </SettingsRow>
+      ) : null}
       {sttProvider === 'azure' ? (
         <SettingsRow label="Azure region" anchor="stt-model" htmlFor="stt-azure-region" disabled={micOff}>
           <DraftTextInput
@@ -221,6 +287,28 @@ export default function SpeechSettingsPanel({
             normalize={(v) => String(v).trim() || 'eastus'}
             onCommit={(v) => patchAndSave('azureSpeechRegion', v)}
             disabled={micOff}
+            className="w-full sm:w-52"
+          />
+        </SettingsRow>
+      ) : null}
+      {sttProvider === 'azure' ? (
+        <SettingsRow
+          label="Azure language (advanced)"
+          hint="Leave empty to follow your Listen language (en-US, hi-IN or en-IN). A locale such as en-GB overrides it."
+          anchor="stt-azure-language"
+          htmlFor="stt-azure-language-input"
+          error={advancedErrors.azure}
+          disabled={micOff}
+        >
+          <DraftTextInput
+            key={`azure-language-${resetNonce}`}
+            id="stt-azure-language-input"
+            value={snap.azureSpeechLanguage || ''}
+            normalize={(v) => String(v).trim()}
+            onCommit={commitAdvanced('azure', 'azureSpeechLanguage', validateAzureLocale)}
+            disabled={micOff}
+            mono
+            placeholder="Follows Listen language"
             className="w-full sm:w-52"
           />
         </SettingsRow>
@@ -248,6 +336,28 @@ export default function SpeechSettingsPanel({
             disabled={micOff}
             mono
             className="w-full sm:w-52"
+          />
+        </SettingsRow>
+      ) : null}
+      {sttProvider === 'nvidia' ? (
+        <SettingsRow
+          label="NVIDIA function ID (advanced)"
+          hint="Leave empty to use the built-in Parakeet function. Set it only if NVIDIA replaces the function."
+          anchor="stt-nvidia-function"
+          htmlFor="stt-nvidia-function-input"
+          error={advancedErrors.nvidia}
+          disabled={micOff}
+        >
+          <DraftTextInput
+            key={`nvidia-function-${resetNonce}`}
+            id="stt-nvidia-function-input"
+            value={snap.nvidiaNimFunctionId || ''}
+            normalize={(v) => String(v).trim()}
+            onCommit={commitAdvanced('nvidia', 'nvidiaNimFunctionId', validateNvidiaFunctionId)}
+            disabled={micOff}
+            mono
+            placeholder="Built-in function"
+            className="w-full sm:w-72"
           />
         </SettingsRow>
       ) : null}
@@ -350,7 +460,11 @@ export default function SpeechSettingsPanel({
         description="What Listen captures."
         anchor="microphone"
       >
-        <SettingsRow label="Use microphone" hint="Turn off to use screen questions only." anchor="microphone-toggle">
+        <SettingsRow
+          label="Use microphone"
+          hint={`Turn off to use screen questions only. ${NEXT_LISTEN_NOTE}`}
+          anchor="microphone-toggle"
+        >
           <ToggleSwitch checked={audioEnabled} onChange={onAudioEnabledChange} />
         </SettingsRow>
 
@@ -431,6 +545,37 @@ export default function SpeechSettingsPanel({
             disabled={micOff}
           />
         </SettingsRow>
+
+        <SettingsRow
+          label="Transcript speed"
+          hint="How long a pause must last before a sentence counts as finished. Fast shows text sooner but may split a long question at a thinking pause. Applies to the next sentence."
+          anchor="transcript-speed"
+          disabled={micOff}
+        >
+          <SegmentedControl
+            value={snap?.sttResponsiveness === 'fast' ? 'fast' : 'balanced'}
+            onChange={(v) => patchAndSave('sttResponsiveness', v === 'fast' ? 'fast' : 'balanced')}
+            options={RESPONSIVENESS_OPTIONS}
+            disabled={micOff}
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Pause transcription"
+          hint="Keeps Listen connected but feeds silence to speech recognition until you turn this off. Useful mid-call when you do not want captions."
+          anchor="transcription-pause"
+          disabled={micOff}
+        >
+          <ToggleSwitch
+            checked={transcriptionPaused}
+            onChange={(v) => {
+              const next = v === true
+              setTranscriptionPaused(next)
+              void ipc?.invoke('transcription:set-paused', next)
+            }}
+            disabled={micOff}
+          />
+        </SettingsRow>
       </SettingsSection>
 
       <SettingsSection
@@ -442,7 +587,7 @@ export default function SpeechSettingsPanel({
 
         <SettingsRow
           label="Processing"
-          hint={isCloud ? 'Sends audio to the provider you choose below.' : 'Transcribes on this PC. No audio leaves your device.'}
+          hint={`${isCloud ? 'Sends audio to the provider you choose below.' : 'Transcribes on this PC. No audio leaves your device.'} ${NEXT_LISTEN_NOTE}`}
           anchor="processing"
           disabled={micOff}
         >
@@ -450,7 +595,12 @@ export default function SpeechSettingsPanel({
         </SettingsRow>
 
         {!isCloud && snap ? (
-          <SettingsRow label="Local model" hint={localStatus || undefined} anchor="local-model" disabled={micOff}>
+          <SettingsRow
+            label="Local model"
+            hint={[localStatus, NEXT_LISTEN_NOTE].filter(Boolean).join(' ')}
+            anchor="local-model"
+            disabled={micOff}
+          >
             <CheckmarkSelect
               value={snap.localSttModelPreference || 'auto'}
               onChange={(v) => patchAndSave('localSttModelPreference', v)}
@@ -462,7 +612,7 @@ export default function SpeechSettingsPanel({
         ) : null}
 
         {isCloud ? (
-          <SettingsRow label="Speech provider" anchor="stt-provider" disabled={micOff}>
+          <SettingsRow label="Speech provider" hint={NEXT_LISTEN_NOTE} anchor="stt-provider" disabled={micOff}>
             <CheckmarkSelect
               value={sttProvider}
               onChange={onSttProviderChange}

@@ -9,9 +9,17 @@ beforeEach(() => {
 })
 
 test('transcript watermark clears consumed speech but preserves newer speech', () => {
-  sessionMemory.appendTranscriptSegment('Me: first question', 100)
-  sessionMemory.appendTranscriptSegment('Participant: old context', 110)
-  sessionMemory.appendTranscriptSegment('Participant: next question', 130)
+  // The watermark is the moment the Ask took its snapshot, compared with when each line ARRIVED (a line that began
+  // before the snapshot but finalized after it was never in it). Drive the clock so arrival == the stamp.
+  const realNow = Date.now
+  try {
+    for (const [text, at] of [['Me: first question', 100], ['Participant: old context', 110], ['Participant: next question', 130]]) {
+      Date.now = () => at
+      sessionMemory.appendTranscriptSegment(text, at)
+    }
+  } finally {
+    Date.now = realNow
+  }
 
   sessionMemory.clearTranscriptThrough(120)
 

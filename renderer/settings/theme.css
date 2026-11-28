@@ -1,0 +1,140 @@
+/*
+ * Settings theme: two modes (Dark and Light), one violet accent, Inter for text and Manrope for headings.
+ *
+ * The structure (tinted side panel, search field, profile card, icon tiles, big page titles, staggered entrance) is
+ * adapted from "settings-page" by Vedang Singh (MIT, https://github.com/Vedang-Singh/settings-page); the polish (flat
+ * cards, a violet accent, refined controls, filled active icons) takes cues from modern product settings pages. Every
+ * colour below is a token;
+ * the rest of the Settings stylesheet only uses tokens, so a mode changes without touching a panel. Contrast for every
+ * text / control / focus / toggle pair is checked in both modes by scripts/test-settings-theme.cjs.
+ *
+ *   --c1       the violet accent: filled buttons, selected chips, toggles, the avatar
+ *   --c2       side panel and title bar
+ *   --c3       soft violet fill (icon tiles, selected tint base)
+ *   --c4       page
+ *   --ca       cards and menus
+ *   --c-line   hairlines and card borders
+ *   --c1-text  main text
+ *
+ * data-color-scheme on <html> picks the mode (theme-init.js sets it before first paint; the Theme control changes it).
+ */
+@import '@fontsource-variable/inter/index.css';
+@import '@fontsource-variable/manrope/index.css';
+
+/* Dark: the default. */
+:root,
+:root[data-color-scheme='dark'] {
+  color-scheme: dark;
+  --c1: #7a5af8;
+  --c2: #0f1116;
+  --c3: #2b2260;
+  --c4: #0b0d12;
+  --ca: #14171e;
+  --c-line: #262a35;
+  --c1-text: #f4f5f7;
+  --c-shadow: rgb(0 0 0 / 40%);
+  --text-secondary: #a9adba;
+  --text-tertiary: #9599a8;
+  --accent-text: #b8a9ff;
+  --control-border: #6a7084;
+  --control-border-hover: #9aa0b4;
+  --focus-ring: #b8a9ff;
+  --bg-input: #0f1116;
+  --toggle-track-off: #4a5063;
+  --toggle-track-border-off: #6a7084;
+  --danger-text: #ff8f85;
+  --success-text: #5ee0a0;
+  --warning-text: #fbbf24;
+  --success-rgb: 94 224 160;
+  --accent-rgb: 122 90 248;
+  --accent-light-rgb: 184 169 255;
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-menu: 0 12px 32px -8px rgb(0 0 0 / 60%), 0 2px 6px rgb(0 0 0 / 40%);
+  --shadow-window: 0 24px 60px -16px rgb(0 0 0 / 70%);
+}
+
+/* Light. */
+:root[data-color-scheme='light'] {
+  color-scheme: light;
+  --c1: #6a3fd8;
+  --c2: #fbfbfd;
+  --c3: #ece6ff;
+  --c4: #f5f5fa;
+  --ca: #ffffff;
+  --c-line: #e2e3ee;
+  --c1-text: #171a2b;
+  --c-shadow: rgb(16 24 40 / 8%);
+  --text-secondary: #4b5068;
+  --text-tertiary: #5a5f78;
+  --accent-text: #5a2fc4;
+  --control-border: #7a8098;
+  --control-border-hover: #4b5068;
+  --focus-ring: #5a2fc4;
+  --bg-input: #ffffff;
+  --toggle-track-off: #e2e3ee;
+  --toggle-track-border-off: #6f758d;
+  --danger-text: #b42318;
+  --success-text: #166534;
+  --warning-text: #92400e;
+  --success-rgb: 22 101 52;
+  --accent-rgb: 106 63 216;
+  --accent-light-rgb: 90 47 196;
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-menu: 0 12px 32px -8px rgb(16 24 40 / 18%), 0 2px 6px rgb(16 24 40 / 8%);
+  --shadow-window: 0 24px 60px -16px rgb(16 24 40 / 35%);
+}
+
+/* The model above, mapped onto the token names the rest of the Settings stylesheet already uses, so every panel follows
+ * the mode without being rewritten. */
+.settings-body {
+  /* Declared on the body, not on :root: designTokens.css also sets --font-ui (Poppins, for the overlay) on :root, and
+   * the bundler decides which of the two stylesheets comes last. A declaration on the element itself wins either way. */
+  --font-ui: 'Inter Variable', 'Segoe UI', Roboto, system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue',
+    Arial, sans-serif;
+  --font-display: 'Manrope Variable', 'Inter Variable', 'Segoe UI', Roboto, system-ui, sans-serif;
+  --bg-primary: var(--c4);
+  --bg-main: var(--c4);
+  --bg-secondary: var(--c2);
+  --bg-sidebar: var(--c2);
+  --bg-card: var(--ca);
+  --bg-elevated: var(--ca);
+  --bg-component: var(--c4);
+  --bg-toggle-switch: var(--toggle-track-off);
+  /* Soft fills (selected card, hover row, inset panel) are tinted with the accent. */
+  --bg-item-surface: color-mix(in srgb, var(--c1) 5%, transparent);
+  --bg-item-active: color-mix(in srgb, var(--c1) 14%, transparent);
+  --bg-subtle-hover: color-mix(in srgb, var(--c1) 8%, transparent);
+  --text-primary: var(--c1-text);
+  --border-subtle: var(--c-line);
+  --border-muted: color-mix(in srgb, var(--c1-text) 20%, var(--c-line));
+  --accent-primary: var(--c1);
+  --accent-muted: color-mix(in srgb, var(--c1) 14%, transparent);
+  --accent-border: color-mix(in srgb, var(--c1) 45%, transparent);
+  --accent-mid-rgb: var(--accent-rgb);
+  --warning-rgb: 245 158 11;
+  --toggle-track-on: var(--c1);
+  --toggle-knob-off: #ffffff;
+  --toggle-knob-on: #ffffff;
+  --toggle-knob-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+  --menu-bg: var(--ca);
+  --menu-hover: color-mix(in srgb, var(--c1) 10%, transparent);
+  --menu-active: color-mix(in srgb, var(--c1) 16%, transparent);
+  --menu-text: var(--c1-text);
+  --menu-muted: var(--text-secondary);
+  /* Text on an accent fill (buttons, selected chips, the avatar) is always white: 4.5:1 on both accents. */
+  --on-accent: #ffffff;
+  --accent-hover: color-mix(in srgb, var(--c1) 86%, #000000);
+  /* Flat red, not the overlay's glossy gradient: Delete, Quit and confirm buttons. */
+  --danger-fill-flat: #d92d20;
+  --danger-fill-flat-hover: #b42318;
+
+  /* Shape: 8px controls, 12px cards. */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  /* Depth: a hairline and a tiny shadow, never a glass highlight. */
+  --shadow-elevation-1: var(--shadow-xs);
+  --shadow-elevation-2: var(--shadow-menu);
+  --shadow-elevation-3: var(--shadow-window);
+}

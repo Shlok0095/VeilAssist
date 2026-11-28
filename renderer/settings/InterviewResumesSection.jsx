@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VeilAssist. Interview resumes — upload, extract, select.
 
 import React, { useState } from 'react'
-import { ChevronDown, GripVertical, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, GripVertical, Trash2, Upload } from './icons'
 import AppIcon from '../shared/AppIcon'
 import { ConfirmDialog } from './SettingsComponents'
 import SelectRow from './SelectRow'
@@ -149,7 +149,7 @@ function ResumeEditor({ resume, onChange, onDelete }) {
 
       <Section
         title="Work Experience"
-        hint="Show your relevant experience. Use bullet points with numbers and facts — e.g., 'Increased sales by 30%' or 'Led a team of 5 engineers'."
+        hint="Show your relevant experience. Use bullet points with numbers and facts, for example 'Increased sales by 30%' or 'Led a team of 5 engineers'."
       >
         {(resume.experience || []).map((job, index) => (
           <ItemCard
