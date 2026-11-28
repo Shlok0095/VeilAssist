@@ -222,13 +222,21 @@ function syncVercelDownloadRedirects() {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'))
     if (!Array.isArray(raw.redirects)) continue
     let changed = false
+    const checksumUrl = `${releaseBase}/SHA256SUMS.txt`
     for (const redirect of raw.redirects) {
-      if (redirect.source === '/download/beta' && redirect.destination !== manifest.installerDownloadUrl) {
+      if (
+        (redirect.source === '/download/windows' || redirect.source === '/download/beta') &&
+        redirect.destination !== manifest.installerDownloadUrl
+      ) {
         redirect.destination = manifest.installerDownloadUrl
         changed = true
       }
       if (redirect.source === '/download/portable' && redirect.destination !== manifest.portableDownloadUrl) {
         redirect.destination = manifest.portableDownloadUrl
+        changed = true
+      }
+      if (redirect.source === '/download/checksums' && redirect.destination !== checksumUrl) {
+        redirect.destination = checksumUrl
         changed = true
       }
     }
