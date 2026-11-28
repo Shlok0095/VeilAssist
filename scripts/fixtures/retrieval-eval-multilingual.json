@@ -1,0 +1,17 @@
+{
+  "_comment": "Questions in other languages over the SAME passages as retrieval-eval.json (ids P1..P12, D1..D10). Used to check which on-device models understand non-English questions. 12 questions: 6 Hindi, 3 Spanish, 2 French, 1 German.",
+  "queries": [
+    { "q": "आपने किस विश्वविद्यालय से पढ़ाई की?", "rel": "P7", "lang": "hi" },
+    { "q": "प्रो प्लान की कीमत कितनी है?", "rel": "D2", "lang": "hi" },
+    { "q": "लॉन्च की तारीख क्या है?", "rel": "D1", "lang": "hi" },
+    { "q": "आपने कितने इंजीनियरों की टीम का नेतृत्व किया?", "rel": "P1", "lang": "hi" },
+    { "q": "सुरक्षा ऑडिट कब निर्धारित है?", "rel": "D5", "lang": "hi" },
+    { "q": "हम कितने लोगों को भर्ती कर रहे हैं?", "rel": "D6", "lang": "hi" },
+    { "q": "¿Dónde estudiaste?", "rel": "P7", "lang": "es" },
+    { "q": "¿Cuánto cuesta el plan Pro?", "rel": "D2", "lang": "es" },
+    { "q": "¿Cuándo es la fecha de lanzamiento?", "rel": "D1", "lang": "es" },
+    { "q": "Avez-vous de l'expérience avec Kubernetes ?", "rel": "P5", "lang": "fr" },
+    { "q": "Quel est le budget d'infrastructure ?", "rel": "D10", "lang": "fr" },
+    { "q": "Wann findet das Sicherheitsaudit statt?", "rel": "D5", "lang": "de" }
+  ]
+}

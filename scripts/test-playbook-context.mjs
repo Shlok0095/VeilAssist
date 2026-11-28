@@ -142,8 +142,9 @@ try {
   if (!src.includes("ipcMain.handle('parse-playbook'")) {
     throw new Error('parse-playbook IPC handler missing')
   }
-  if (!src.includes('contextVectorStore.indexAllPrompts')) {
-    throw new Error('context index on save missing')
+  // The embedding index of prompts is retired: reference text is retrieved by lib/retrieval (Settings, Retrieval) instead.
+  if (src.includes('contextVectorStore')) {
+    throw new Error('the retired context vector index is wired into main again')
   }
   pass('main/index.js wiring checks')
 } catch (e) {

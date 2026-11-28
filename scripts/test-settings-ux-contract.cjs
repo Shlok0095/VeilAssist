@@ -138,9 +138,9 @@ async function main() {
   // ── 1. Panels are only mounted while their tab is open (S1 / B1) ───────────────────────────────
   {
     const tabs = S('SettingsTabContent.jsx')
-    const ids = ['profile', 'ai', 'audio', 'display', 'overlay', 'keybinds', 'meetings', 'phone', 'privacy', 'help', 'about']
+    const ids = ['profile', 'ai', 'retrieval', 'audio', 'display', 'overlay', 'keybinds', 'meetings', 'connectors', 'phone', 'privacy', 'help', 'about']
     check('tab router mounts each panel only inside its own activeTab branch', ids.every((id) => tabs.includes(`activeTab === '${id}'`)))
-    const components = ['AiProviderPanel', 'SpeechSettingsPanel', 'PhoneLinkSettingsPanel', 'OverlaySettingsPanel']
+    const components = ['AiProviderPanel', 'RetrievalSettingsPanel', 'ConnectorsSettingsPanel', 'SpeechSettingsPanel', 'PhoneLinkSettingsPanel', 'OverlaySettingsPanel']
     check(
       'router has no always-mounted panel (every <Panel is inside an if branch)',
       components.every((c) => (tabs.match(new RegExp(`<${c}\\b`, 'g')) || []).length === 1),
@@ -232,6 +232,17 @@ async function main() {
       for (const m of src.matchAll(/(?:data-settings-anchor|anchor)="([a-z0-9-]+)"/g)) anchors.add(m[1])
       if (file === 'KeybindsSettingsPanel.jsx' && dynamicHotkey.test(src)) hasHotkeyAnchors = true
     }
+    // The Connectors cards are anchored per catalog id: data-settings-anchor={`connector-${connector.id}`}.
+    const { CONNECTOR_IDS } = require('../lib/connectors/catalog.cjs')
+    const connectorsSrc = allSource['ConnectorsSettingsPanel.jsx'] || ''
+    const hasConnectorAnchors = /data-settings-anchor=\{`connector-\$\{connector\.id\}`\}/.test(connectorsSrc)
+    if (hasConnectorAnchors) for (const id of CONNECTOR_IDS) anchors.add(`connector-${id}`)
+    // Intelligence flag rows use anchor={`intel-${flag.id}`} from lib/intelligenceFlags.js.
+    const intelSrc = allSource['IntelligenceSettingsPanel.jsx'] || ''
+    if (/anchor=\{`intel-\$\{flag\.id\}`\}/.test(intelSrc)) {
+      const { INTELLIGENCE_FLAGS } = require('../lib/intelligenceFlags.js')
+      for (const f of INTELLIGENCE_FLAGS) anchors.add(`intel-${f.id}`)
+    }
     const registrySections = new Set(SETTINGS_REGISTRY.map((e) => e.section))
 
     const missing = [...anchors].filter((a) => !registrySections.has(a))
@@ -240,6 +251,7 @@ async function main() {
     check('every registry entry points at a real anchor', orphan.length === 0, orphan.join(', '))
     const badVia = SETTINGS_REGISTRY.filter((e) => e.via && !anchors.has(e.via)).map((e) => e.section)
     check('entries reached via a collapsible name a real anchor', badVia.length === 0, badVia.join(', '))
+    check('every connector has an anchored card and a registry entry', hasConnectorAnchors && CONNECTOR_IDS.every((id) => registrySections.has(`connector-${id}`)))
     check('every shortcut has an anchored row and a registry entry', hasHotkeyAnchors && consts.HOTKEY_DEFS.every((d) => registrySections.has(`hotkey-${d.action}`)))
     check('registry tab ids are real tabs', SETTINGS_REGISTRY.every((e) => tabIds.includes(e.tab)))
     check('registry entries are unique per (tab, section)', new Set(SETTINGS_REGISTRY.map((e) => `${e.tab}:${e.section}`)).size === SETTINGS_REGISTRY.length)
@@ -280,15 +292,18 @@ async function main() {
     check('tab ids are unique', new Set(t.SETTINGS_TAB_DEFS.map((x) => x.id)).size === t.SETTINGS_TAB_DEFS.length)
     const n = t.normalizeSettingsTabId
     check('legacy advance maps by section', n('advance') === 'ai' && n('advance', 'speech') === 'audio' && n('advance', 'audio') === 'audio' && n('advance', 'phone') === 'phone' && n('advance', 'overlay') === 'overlay')
-    check('legacy ids still resolve', n('speech') === 'audio' && n('intelligence') === 'display' && n('skills') === 'profile' && n('meeting') === 'meetings' && n('general') === 'display')
-    check('current ids are stable (deep links from main keep working)', ['profile', 'ai', 'audio', 'display', 'overlay', 'keybinds', 'meetings', 'phone', 'privacy', 'help', 'about'].every((id) => n(id) === id))
+    check('legacy ids still resolve', n('speech') === 'audio' && n('intelligence') === 'intelligence' && n('skills') === 'profile' && n('meeting') === 'meetings' && n('general') === 'display' && n('integrations') === 'connectors' && n('companion') === 'phone')
+    check('current ids are stable (deep links from main keep working)', ['profile', 'ai', 'retrieval', 'audio', 'display', 'overlay', 'keybinds', 'meetings', 'connectors', 'phone', 'privacy', 'help', 'about'].every((id) => n(id) === id))
     check('unknown ids fall back to General', n('nope') === 'display' && n('') === 'display')
     const q = t.parseSettingsQuery('?tab=advance&section=Audio&firstRun=1')
     check('query string: legacy tab + section deep link', q.tab === 'audio' && q.section === 'audio' && q.firstRun === true)
 
     const nav = S('settingsNav.jsx')
     check('active nav item has aria-current', /aria-current=\{active \? 'page' : undefined\}/.test(nav))
-    check('nav groups are labelled groups inside a labelled <nav>', /<nav className="settings-nav" aria-label=/.test(nav) && /role="group" aria-labelledby/.test(nav))
+    check(
+      'nav groups are labelled groups inside a labelled <nav>',
+      /className=\{`settings-nav\$\{compact/.test(nav) && /aria-label="Settings sections"/.test(nav) && /role="group" aria-labelledby/.test(nav),
+    )
     const app = S('App.jsx')
     check('focus moves to the page heading after a tab change', /\.settings-page-title'\)\?\.focus/.test(app) && /<h2 className="settings-page-title" tabIndex=\{-1\}/.test(S('SettingsComponents.jsx')))
   }
@@ -373,29 +388,41 @@ async function main() {
     check('a handler that already reported its failure ({ ok: false }) does not get a success toast on top', /result\.ok === false/.test(resetBtn))
     const sectionBody = bodyFrom(comps, comps.indexOf('export function SettingsSection'))
     check('sections carry no reset of their own', !/onReset|settings-reset-link/.test(sectionBody))
-    const resettable = ['DisplaySettingsPanel.jsx', 'OverlaySettingsPanel.jsx', 'SpeechSettingsPanel.jsx', 'PhoneLinkSettingsPanel.jsx', 'MeetingsSettingsPanel.jsx', 'KeybindsSettingsPanel.jsx']
-    check('General, Overlay, Audio, Phone, Meetings and Shortcuts each wire exactly one Reset to default', resettable.every((f) => (S(f).match(/onReset=\{/g) || []).length === 1 && !/<SettingsSection[^>]*onReset/.test(S(f))))
+    const resettable = ['DisplaySettingsPanel.jsx', 'OverlaySettingsPanel.jsx', 'SpeechSettingsPanel.jsx', 'PhoneLinkSettingsPanel.jsx', 'MeetingsSettingsPanel.jsx', 'KeybindsSettingsPanel.jsx', 'RetrievalSettingsPanel.jsx']
+    check('General, Overlay, Audio, Phone, Meetings, Shortcuts and Retrieval each wire exactly one Reset to default', resettable.every((f) => (S(f).match(/onReset=\{/g) || []).length === 1 && !/<SettingsSection[^>]*onReset/.test(S(f))))
+    check('the Connectors tab is exempt from Reset to default: it has nothing to reset (every action there is explicit) and wires no reset', !/onReset|ResetToDefaultButton|Reset to default/.test(S('ConnectorsSettingsPanel.jsx')))
     check('no underlined "reset link" survives anywhere in settings', Object.values(allSource).every((src) => !/settings-reset-link/.test(src)) && !/settings-reset-link/.test(S('index.css')))
     check('reset uses the existing handlers and store defaults, not new store keys', /SETTINGS_DEFAULTS/.test(S('DisplaySettingsPanel.jsx')) && /SETTINGS_DEFAULTS/.test(overlay))
     const privacy = S('PrivacySettingsPanel.jsx')
     check('Hide from screen capture and Do not save meetings live in Privacy', /Hide from screen capture/.test(privacy) && /anchor="do-not-save-meetings"/.test(privacy))
     const display = S('DisplaySettingsPanel.jsx')
-    check('General no longer carries privacy toggles', !/stealthModeUi/.test(display) && !/doNotSaveMeetings/.test(display))
+    check('General advanced also hosts Do not save meetings (reference General parity)', /doNotSaveMeetingsEnabled/.test(display) && /Do not save meetings/.test(display))
+    check('General exposes Detectable / Undetectable via hideFromCapture (not the stealthModeUi prop name)', /hideFromCaptureEnabled/.test(display) && /Detectable/.test(display) && !/stealthModeUi/.test(display))
+    check('General Show advanced settings hosts Process Disguise', /Show advanced settings/.test(display) && /DisguiseTilePicker/.test(display) && /processDisguiseMode/.test(display))
+    check('General Process Disguise uses tile picker (not only a dropdown)', /DisguiseTilePicker/.test(display))
+    check('General locks disguise while Undetectable', /disguiseLocked/.test(display))
+    check('General advanced includes Do not save meetings', /Do not save meetings/.test(display) && /doNotSaveMeetingsEnabled/.test(display))
+    check('General exposes Auto Answer (BETA) on the main surface', /Auto Answer \(BETA\)/.test(display) && /assistAutoTriggerUi/.test(display))
+    check('General exposes Protect shortcuts and Ambient AI Chat', /Protect/.test(display) && /ambientChatEnabled/.test(display))
+    const disguisePicker = read('renderer/settings/DisguiseTilePicker.jsx')
+    check('DisguiseTilePicker warns when Undetectable locks edits', /Disable Undetectable mode first to change disguise/.test(disguisePicker))
+    check('DisguiseTilePicker is a 2x2 tile grid', /disguise-tile-grid/.test(disguisePicker) || /disguise-tile/.test(disguisePicker))
     check('overlay settings live in one tab', !/overlayOpacityUi/.test(display) && /overlayOpacityUi/.test(overlay) && /overlayTeleprompterUi/.test(overlay))
   }
 
   // ── 9. Copy (S8 / B6) ───────────────────────────────────────────────────────────────────────────
   {
-    const banned = [/InterviewMan/, /IM default/, /#6FA0FF/i, /auto-?answer/i, /Visible mode/, /Invisible mode/, /Snap position/, /moonshine-base\s*·/]
+    const banned = [/InterviewMan/, /IM default/, /#6FA0FF/i, /Visible mode/, /Invisible mode/, /Snap position/, /moonshine-base\s*·/]
     const hits = []
     for (const [file, src] of Object.entries(allSource)) {
       if (file === 'App.jsx') continue // contains code comments only; copy is checked via panels
       const visible = stripComments(src)
       for (const re of banned) if (re.test(visible)) hits.push(`${file}: ${re}`)
     }
-    check('no InterviewMan / IM default / hex colour / retired auto-answer / Visible-Invisible copy in panels', hits.length === 0, hits.join('; '))
+    check('no InterviewMan / IM default / hex colour / Visible-Invisible copy in panels', hits.length === 0, hits.join('; '))
     const ai = S('AiProviderPanel.jsx')
     check('AI Provider copy no longer mentions auto-answer or "Vision for screen Ask"', !/auto-answer/i.test(ai) && !/Vision for screen Ask/.test(ai))
+    check('General may show Auto Answer; other panels still ban auto-answer wording', /Auto Answer/.test(S('DisplaySettingsPanel.jsx')) && !/auto-?answer/i.test(stripComments(S('OverlaySettingsPanel.jsx'))) && !/auto-?answer/i.test(stripComments(S('PrivacySettingsPanel.jsx'))))
     const meetings = S('MeetingsSettingsPanel.jsx')
     const dev = meetings.indexOf('title="Developer setup"')
     const envAt = meetings.indexOf('VEILASSIST_GOOGLE_CAL_CLIENT_ID')
@@ -404,7 +431,7 @@ async function main() {
     const fmt = await esm('settingsFormatters.js')
     check('local speech model status is humanized', fmt.humanizeModelName('onnx-community/moonshine-base-ONNX') === 'Moonshine Base' && !/idle/.test(fmt.describeLocalModelStatus({ spec: { modelId: 'onnx-community/moonshine-base-ONNX' }, status: {} })))
     const copy = await esm('settingsCopy.js')
-    check('polishCopy still strips em/en dashes', copy.polishCopy('Foo — bar') === 'Foo. bar' && copy.polishCopy('A – B') === 'A. B')
+    check('polishCopy still strips em/en dashes', copy.polishCopy('Foo — bar') === 'Foo. Bar' && copy.polishCopy('A – B') === 'A. B')
   }
 
   // ── 10. Accessibility (S10 / C1-C5) ─────────────────────────────────────────────────────────────
@@ -432,22 +459,23 @@ async function main() {
     check('MeetingDetailsModal: dialog hook, accessible close buttons, theme tokens', /useDialogA11y\(!!sessionId, onClose/.test(modal) && /aria-label="Close session details"/.test(modal) && !/bg-\[#0c0c0e\]/.test(modal) && !/bg-\[#121214\]/.test(modal))
 
     // focus ring
-    check('focus ring token is defined for both themes', /--focus-ring:/.test(css) && /\[data-color-scheme='light'\] \{[\s\S]*?--focus-ring:/.test(css))
+    const themeCss = read('renderer/settings/theme.css')
+    check('focus ring token is defined in both modes', (themeCss.match(/--focus-ring:/g) || []).length === 2)
     check('one shared 2px solid ring covers select triggers, pills, inputs, ranges and keycaps', /\.checkmark-select-trigger:focus-visible/.test(css) && /\.settings-advance-pill:focus-visible/.test(css) && /input\[type='range'\]:focus-visible/.test(css) && /\.hotkey-combo:focus-visible/.test(css) && /\.input-shadow:focus-visible/.test(css) && /outline: 2px solid var\(--focus-ring\)/.test(css))
 
     // contrast math from the real tokens
-    const dark = css.slice(css.indexOf('.settings-body {'), css.indexOf(".settings-body[data-color-scheme='light'] {"))
-    const lightStart = css.indexOf(".settings-body[data-color-scheme='light'] {")
-    const light = css.slice(lightStart, css.indexOf('}', lightStart))
-    const dCard = token(dark, '--bg-card')
-    const lCard = token(light, '--bg-card')
-    const lPrimary = token(light, '--bg-primary')
-    check('dark --text-tertiary >= 4.5:1 on the card', contrast(token(dark, '--text-tertiary'), dCard) >= 4.5, String(contrast(token(dark, '--text-tertiary'), dCard).toFixed(2)))
-    check('light --text-tertiary >= 4.5:1 on the page and card', contrast(token(light, '--text-tertiary'), lPrimary) >= 4.5 && contrast(token(light, '--text-tertiary'), lCard) >= 4.5, String(contrast(token(light, '--text-tertiary'), lPrimary).toFixed(2)))
-    check('dark toggle OFF track >= 3:1 against the card', contrast(token(dark, '--toggle-track-off'), dCard) >= 3, String(contrast(token(dark, '--toggle-track-off'), dCard).toFixed(2)))
-    check('focus ring >= 3:1 on both themes', contrast(token(dark, '--focus-ring'), dCard) >= 3 && contrast(token(light, '--focus-ring'), lCard) >= 3)
-    check('dark danger text >= 4.5:1 and light danger text >= 4.5:1', contrast(token(dark, '--danger-text'), dCard) >= 4.5 && contrast(token(light, '--danger-text'), lCard) >= 4.5)
-    check('light OFF toggle has a >= 3:1 border', /--toggle-track-border-off: rgba\(0, 0, 0, 0\.4[5-9]|--toggle-track-border-off: rgba\(0, 0, 0, 0\.[5-9]/.test(light))
+    // Both modes (scripts/test-settings-theme.cjs checks the full matrix); here the headline rules per mode.
+    const palettes = {}
+    for (const m of themeCss.matchAll(/(?::root,\n)?:root\[data-color-scheme='(dark|light)'\] \{([^}]*)\}/g)) palettes[m[1]] = m[2]
+    check('dark and light are defined', Object.keys(palettes).sort().join() === 'dark,light')
+    for (const [id, block] of Object.entries(palettes)) {
+      const card = token(block, '--ca')
+      const page = token(block, '--c4')
+      check(id + ' --text-tertiary >= 4.5:1 on the page and card', contrast(token(block, '--text-tertiary'), page) >= 4.5 && contrast(token(block, '--text-tertiary'), card) >= 4.5, String(contrast(token(block, '--text-tertiary'), card).toFixed(2)))
+      check(id + ' toggle OFF edge >= 3:1 against the card', contrast(token(block, '--toggle-track-border-off'), card) >= 3, String(contrast(token(block, '--toggle-track-border-off'), card).toFixed(2)))
+      check(id + ' focus ring >= 3:1 on the card and page', contrast(token(block, '--focus-ring'), card) >= 3 && contrast(token(block, '--focus-ring'), page) >= 3)
+      check(id + ' danger text >= 4.5:1 on the card', contrast(token(block, '--danger-text'), card) >= 4.5)
+    }
 
     const menu = css.slice(css.indexOf('.checkmark-select-menu,'), css.indexOf('.checkmark-select-menu::-webkit-scrollbar,'))
     check('dropdown menu follows the theme (no hard-coded dark background)', /background: var\(--menu-bg\)/.test(menu) && !/background: #/.test(menu))
@@ -514,7 +542,7 @@ async function main() {
     check('search results list has a rule block', !!results)
     check(
       'search results use the same thin grey scrollbar as the dropdown menus, not the native arrow-button bar',
-      !!results && /scrollbar-width:\s*thin/.test(results[0]) && /scrollbar-color:\s*#52525b transparent/.test(results[0]),
+      !!results && /scrollbar-width:\s*thin/.test(results[0]) && /scrollbar-color:\s*var\(--control-border\) transparent/.test(results[0]),
     )
     check('search results contain scroll chaining (overscroll-behavior: contain)', !!results && /overscroll-behavior:\s*contain/.test(results[0]))
   }

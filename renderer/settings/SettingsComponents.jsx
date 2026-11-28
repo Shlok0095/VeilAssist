@@ -1,12 +1,13 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
-// Shared settings UI — aligned with Natively SettingsOverlay patterns.
+// Shared settings UI — shared SettingsOverlay patterns.
 
 import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { RotateCcw } from 'lucide-react'
+import { RotateCcw } from './icons'
 import { polishCopy } from './settingsCopy'
 import { emitSettingsToast } from './settingsToast'
 import { useDraftSetting } from './useDraftSetting'
+import { iconForTitle } from './tabIcons.js'
 
 /**
  * The one "Reset to default" control of a settings page. It lives in the page header (never per section or
@@ -73,14 +74,20 @@ export const SettingsPage = memo(function SettingsPage({
   onReset,
   resetDescription,
 }) {
+  const PageIcon = iconForTitle(title)
   return (
     <div
-      className={`settings-page animate-fade-in space-y-5 ${wide ? 'w-full max-w-none' : 'mx-auto max-w-3xl'}`}
+      className={`settings-page space-y-5 ${wide ? 'w-full max-w-none' : 'mx-auto max-w-3xl'}`}
       data-settings-page=""
     >
       {(title || description || onReset) && (
         <header className="settings-page-header">
           <div className="settings-page-header-row">
+            {PageIcon ? (
+              <span className="settings-page-icon" aria-hidden="true">
+                <PageIcon size={22} />
+              </span>
+            ) : null}
             <div className="min-w-0 flex-1">
               {title ? (
                 // Programmatic focus target: after a tab switch focus moves here so screen readers
@@ -1011,7 +1018,7 @@ export function SecretKeyField({
   )
 }
 
-/** @typedef {import('lucide-react').LucideIcon} LucideIcon */
+/** @typedef {import('react').ComponentType<{ size?: number | string, className?: string }>} LucideIcon */
 
 export function SettingsCollapsible({
   title,

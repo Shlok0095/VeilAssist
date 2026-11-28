@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react'
 
 /**
- * Natively-style rolling transcript bar — horizontal scroll of the active channel text.
+ * rolling transcript bar — horizontal scroll of the active channel text.
  * Always pins to the trailing end so newly spoken words stay visible.
  */
 /**

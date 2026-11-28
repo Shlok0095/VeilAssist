@@ -8,15 +8,18 @@
 /** @type {SettingsTabDef[]} */
 export const SETTINGS_TAB_DEFS = [
   { id: 'profile', label: 'Profile', group: 'Setup' },
-  { id: 'ai', label: 'AI Provider', group: 'Setup' },
+  { id: 'ai', label: 'AI Providers', group: 'Setup' },
+  { id: 'retrieval', label: 'Retrieval', group: 'Setup' },
+  { id: 'intelligence', label: 'Intelligence', group: 'Setup' },
   { id: 'audio', label: 'Audio', group: 'Setup' },
   { id: 'display', label: 'General', group: 'Preferences' },
   { id: 'overlay', label: 'Overlay', group: 'Preferences' },
-  { id: 'keybinds', label: 'Shortcuts', group: 'Preferences' },
-  { id: 'meetings', label: 'Meetings', group: 'Meetings & devices' },
-  { id: 'phone', label: 'Phone', group: 'Meetings & devices' },
+  { id: 'keybinds', label: 'Keybinds', group: 'Preferences' },
+  { id: 'meetings', label: 'Calendar', group: 'Meetings & devices' },
+  { id: 'connectors', label: 'Connectors', group: 'Meetings & devices' },
+  { id: 'phone', label: 'Companion', group: 'Meetings & devices' },
   { id: 'privacy', label: 'Privacy', group: 'Privacy & data' },
-  { id: 'help', label: 'Help', group: 'Support' },
+  { id: 'help', label: 'Setup & Help', group: 'Support' },
   { id: 'about', label: 'About', group: 'Support' },
 ]
 
@@ -32,16 +35,24 @@ export const ADVANCE_SECTION_TABS = {
   audio: 'audio',
   phone: 'phone',
   overlay: 'overlay',
+  intelligence: 'intelligence',
 }
 
 /** Retired or alternate spellings of a tab id. */
 export const TAB_ALIASES = {
   speech: 'audio',
-  intelligence: 'display',
   general: 'display',
   shortcuts: 'keybinds',
   hotkeys: 'keybinds',
   meeting: 'meetings',
+  integrations: 'connectors',
+  outputs: 'connectors',
+  connections: 'connectors',
+  companion: 'phone',
+  calendar: 'meetings',
+  sync: 'phone',
+  'phone-mirror': 'phone',
+  'phone-link': 'phone',
 }
 
 /**
@@ -56,7 +67,7 @@ export function normalizeSettingsTabId(tabId, section = '') {
   return SETTINGS_TAB_DEFS.some((t) => t.id === id) ? id : 'display'
 }
 
-/** @returns {{ tab: string, section: string, firstRun: boolean }} */
+/** @returns {{ tab: string, section: string, firstRun: boolean, compact: boolean }} */
 export function parseSettingsQuery(search = '') {
   try {
     const raw = String(search || '')
@@ -67,8 +78,9 @@ export function parseSettingsQuery(search = '') {
       tab: normalizeSettingsTabId(p.get('tab') || 'display', section),
       section,
       firstRun: p.get('firstRun') === '1',
+      compact: p.get('compact') === '1',
     }
   } catch {
-    return { tab: 'display', section: '', firstRun: false }
+    return { tab: 'display', section: '', firstRun: false, compact: false }
   }
 }

@@ -6,7 +6,7 @@
 //   - the whole bar OPENS and closes the details. Before, only a small chevron opened it and the bar itself picked.
 
 import React from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown } from './icons'
 import AppIcon from '../shared/AppIcon'
 
 /**

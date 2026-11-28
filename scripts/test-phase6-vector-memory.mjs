@@ -11,6 +11,15 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 const appRoot = path.join(root, '..')
 const require = createRequire(import.meta.url)
 
+// better-sqlite3 is built for Electron's ABI, so under plain Node it cannot load. Say so (SKIPPED) instead of failing.
+try {
+  const Database = require('better-sqlite3')
+  new Database(':memory:').close()
+} catch (err) {
+  console.log('SKIPPED: better-sqlite3 cannot load under plain Node (' + String((err && err.message) || err).split('\n')[0].slice(0, 90) + ').')
+  process.exit(0)
+}
+
 const { chunkText, keywordOverlapScore, buildSessionIndexText } = require(path.join(appRoot, 'lib/vectorMemoryUtils.js'))
 const { createVectorMemoryStore } = require(path.join(appRoot, 'lib/vectorMemory.js'))
 

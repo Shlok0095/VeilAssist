@@ -316,7 +316,16 @@ const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8')
 test('wiring: auto-answer does not attach an earlier exchange, and the follow-up toggle is gone', () => {
   const main = read('main', 'index.js')
   assert.match(main, /const isAutoSpeechAsk = _askMeta\?\.auto === true && _askMeta\?\.source === 'speech'/)
-  assert.doesNotMatch(main, /resolveAutoFollowUp|autoFollowUp|detectedIsFollowUp|conversationFollowUpsEnabled|followUp\?\.contextBlock|conversationMemory\.record/)
+  // No toggle and no detector-driven follow-up path survive (the old `conversationFollowUpsEnabled` setting is not read anywhere).
+  assert.doesNotMatch(main, /detectedIsFollowUp|conversationFollowUpsEnabled/)
+  // The one spoken-follow-up route is a MANUAL Ask (nothing typed) and is gated three ways: no typed text, the interviewer
+  // spoke in the last 15 s, and the line itself looks like a follow-up. An auto-answer ask can never reach it.
+  assert.match(main, /!followUp &&\s*!userQ &&\s*followUpText &&\s*speechEdgeTracker\.getState\(\)\.interviewerSpokeWithin\(15000\) &&\s*isAutoFollowUp\(followUpText\)/)
+  assert.equal((main.match(/resolveAutoFollowUp\(/g) || []).length, 1, 'resolved in exactly one place')
+  const spokenRoute = main.indexOf('resolveAutoFollowUp({')
+  assert.ok(spokenRoute > main.indexOf('const mayBeFollowUp = !isAutoSpeechAsk'), 'only after the auto-speech guard has been defined')
+  // Typed and hotkey follow-ups are wired (scripts/test-follow-up-wiring.cjs); auto-answer asks and screen asks never are.
+  assert.match(main, /const mayBeFollowUp = !isAutoSpeechAsk && !!followUpText && \(!isActionChipAsk \|\| chipRefersToLastAnswer\)/)
   assert.match(main, /userQ \|\| structuredActiveQuestion \|\| detectedQuestion \|\| audioCombined/)
   assert.match(main, /\$\{systemPrompt\}\$\{profileBlock\}/)
   const ask = main.slice(main.indexOf('async function handleAskAI'), main.indexOf('function sendToOverlay'))
@@ -325,46 +334,48 @@ test('wiring: auto-answer does not attach an earlier exchange, and the follow-up
   assert.doesNotMatch(read('renderer', 'overlay', 'App.jsx'), /autoAnswerOn/)
 })
 
-test('wiring: auto-answer is permanently disabled in the overlay', () => {
+test('wiring: auto-answer is enabled again in the overlay', () => {
   const app = read('renderer', 'overlay', 'App.jsx')
   assert.doesNotMatch(app, /isFollowUp/)
-  assert.match(app, /if \(opts\.auto === true\) return/)
-  assert.match(app, /lastAskWasAutoRef\.current = false/)
+  assert.doesNotMatch(app, /if \(opts\.auto === true\) return/)
+  assert.match(app, /const isAuto = opts\.auto === true/)
+  assert.match(app, /assistAutoTriggerRef\.current = v === true/)
+  assert.match(app, /auto-answer-dispatch/)
+  assert.match(app, /auto-answer:ingest/)
   assert.doesNotMatch(app, /suppressTranscriptUntilRef/)
   assert.doesNotMatch(app, /manualAskBusy/)
-  assert.match(app, /askResult\?\.ok === true && isManualAsk[\s\S]{0,40}clearRollingSpeech\(\)/)
-  assert.match(app, /Auto-answer retired/)
-  const panel = read('renderer', 'overlay', 'components', 'ResponsePanel.jsx')
-  assert.match(panel, /const followStream = false/)
+  assert.match(app, /askResult\?\.ok === true && isManualAsk && consumesTranscriptSnapshot\) \{\s*consumeRollingSpeechIds\(snapshotSegmentIds\)/)
 })
 
-test('wiring: auto-answer hotkey and settings toggles are gone', () => {
+test('wiring: auto-answer settings restored; hotkey stays retired', () => {
   const hotkeys = read('lib', 'hotkeys.js')
   assert.doesNotMatch(hotkeys, /toggleAutoAnswer:\s*'/)
   assert.doesNotMatch(hotkeys, /toggleAutoScroll/)
   const store = read('lib', 'store.js')
   assert.doesNotMatch(store, /toggleAutoAnswer:\s*'CommandOrControl\+Shift\+X'/)
-  assert.match(store, /migrateRetireAutoAnswer/)
+  assert.match(store, /migrateDropToggleAutoAnswerHotkey/)
+  assert.doesNotMatch(store, /migrateRetireAutoAnswer/)
   const defs = read('renderer', 'settings', 'settingsConstants.js')
   assert.doesNotMatch(defs, /toggleAutoAnswer/)
   const main = read('main', 'index.js')
   assert.doesNotMatch(main, /function toggleAssistAutoTrigger\(/)
   assert.doesNotMatch(main, /hotkeys\.register\('toggleAutoAnswer'/)
+  assert.match(main, /createSimpleAutoAnswerRuntime/)
   const display = read('renderer', 'settings', 'DisplaySettingsPanel.jsx')
-  assert.doesNotMatch(display, /Auto-answer questions/)
+  assert.match(display, /Auto Answer/)
+  assert.match(display, /assistAutoTriggerUi/)
   assert.doesNotMatch(display, /Auto-scroll answers/)
   const settings = read('renderer', 'settings', 'App.jsx')
-  assert.doesNotMatch(settings, /applyAssistAutoTrigger/)
-  assert.doesNotMatch(settings, /applyOverlayAnswerAutoScroll/)
+  assert.match(settings, /applyAssistAutoTrigger/)
 })
 
 test('wiring: Ctrl+Enter still pauses mic and clears live transcript', () => {
   const app = read('renderer', 'overlay', 'App.jsx')
   const handleAskAt = app.indexOf('const handleAsk = useCallback(')
   const handleAsk = app.slice(handleAskAt, app.indexOf('handleAskRef.current = handleAsk', handleAskAt))
-  assert.match(handleAsk, /if \(!isAuto\) micPausedForAskRef\.current = true/)
-  assert.match(app, /if \(lastAskWasAutoRef\.current !== true\) micPausedForAskRef\.current = true/)
-  assert.match(app, /Ctrl\+Enter \/ typed ask: always clear the live transcript/)
+  assert.match(handleAsk, /if \(isManualAsk\) micPausedForAskRef\.current = true/)
+  // Manual Ask consumes the snapshot after success (speech that landed during the stream is kept).
+  assert.match(handleAsk, /askResult\?\.ok === true && isManualAsk && consumesTranscriptSnapshot/)
 })
 
 test('wiring: the detector uses InterviewMan\'s three-field contract', () => {

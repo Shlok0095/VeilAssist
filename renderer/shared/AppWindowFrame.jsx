@@ -1,8 +1,9 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
 
-import React, { useCallback, useState } from 'react'
+import React, { useCallback } from 'react'
 import brandLogo from './brandLogo'
 import { useBrand } from './branding'
+import { useWindowMaximized } from './windowMaximize'
 
 const drag = { WebkitAppRegion: 'drag' }
 const noDrag = { WebkitAppRegion: 'no-drag' }
@@ -30,15 +31,11 @@ function TitleBarButton({ onClick, title, children, danger }) {
 export default function AppWindowFrame({ children }) {
   const api = typeof window !== 'undefined' ? window.shadowAPI : null
   const { name } = useBrand()
-  const [maximized, setMaximized] = useState(false)
+  // The icon follows the real window state (read on mount, pushed by main, returned by the toggle).
+  const [maximized, toggleMax] = useWindowMaximized(api)
 
   const minimize = useCallback(() => {
     void api?.invoke('window:minimize')
-  }, [api])
-
-  const toggleMax = useCallback(async () => {
-    await api?.invoke('window:maximize-toggle')
-    setMaximized((m) => !m)
   }, [api])
 
   const close = useCallback(() => {

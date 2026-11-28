@@ -9,8 +9,7 @@ Standalone text chat window. **No screen capture, no Listen integration.**
 | Aspect | Behavior |
 |--------|----------|
 | Open | Tray → **Global Chat** |
-| Provider | Uses your configured chat provider and model from Settings → AI Provider |
-| Accent | Uses the same accent color as the overlay (General → Accent color) |
+| Provider | Uses your configured chat provider and model from Settings → AI Providers |
 | Use case | Quick text questions without meeting context or screenshots |
 
 Global Chat maintains its own conversation thread separate from the overlay.
@@ -42,4 +41,4 @@ The green dot in the header indicates when Listen is active.
 | Start / Stop Phone Mirror | scrcpy mirror |
 | Quit | Exit app |
 
-Double-click the tray icon to toggle the overlay.
+Click the tray icon once to show or hide the overlay. Right-click it for this menu.

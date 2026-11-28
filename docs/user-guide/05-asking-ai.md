@@ -7,13 +7,15 @@ VeilAssist sends your question plus context (transcript, profile, optional scree
 | Method | Description |
 |--------|-------------|
 | **Type and send** | Enter text in the input bar and press Enter or Send |
-| **Ask with screen** | `Ctrl+Enter` — captures a screenshot + includes transcript/profile context |
-| **Ask without screen** | `Ctrl+Shift+Enter` — audio/text context only, no screenshot |
-| **Empty send** | Send with empty input during Listen — screen-only ask (vision provider required) |
-| **Action chips** | One-click presets during Listen (see below) |
+| **Take screenshot** | `Ctrl+H` — queues a full-screen capture only (no model call). Selective: `Ctrl+Shift+H` |
+| **Process / Ask** | `Ctrl+Enter` — uses the screenshot queue if any; otherwise answers from the transcript. Does **not** grab a new frame |
+| **Full screen & Ask** | `Ctrl+Shift+Enter` — capture full screen, queue, and ask |
+| **Select area to queue** | `Ctrl+Shift+H` — overlay hides, you drag a region (Esc cancels), then enqueue |
+| **Follow-up** | `Ctrl+4` — continues the prior answer; no new capture |
+| **Action chips** | One-click presets during Listen (queue-first for screen context) |
 | **Skills** | Type `/skill-name` optionally followed by a question |
 
-The input bar placeholder reminds you: `Ctrl+Enter` screen · `Ctrl+Shift+Enter` audio only.
+Workflow for on-screen questions: `Ctrl+H` then `Ctrl+Enter`. Auto Answer stays transcript-only.
 
 ## What context is included
 
@@ -21,37 +23,29 @@ Each request combines pieces you control:
 
 | Source | When included |
 |--------|---------------|
-| **Active profile mode** | Persona instructions and notes template |
-| **Resume** | When Intelligence routing decides it is relevant |
-| **Job description / role notes** | When relevant to the question |
-| **Reference files (playbooks)** | Enabled references for the active mode; semantic retrieval when vector index is on |
+| **Active mode** | The mode's built-in guidance, plus the prompt you wrote for it (Meeting, Sales, Recruiting, Lecture, General) |
+| **Resume** | In Interview mode, when Intelligence routing decides the question is about you |
+| **Job description** | In Interview mode, when relevant to the question |
+| **Mode documents** | The document you selected for the mode, when relevant. **Settings → Retrieval** can narrow a long document to the passages that answer the question |
 | **Audio transcript** | Recent speech when Listen has been active |
-| **Screen screenshot** | On Ask with screen (`Ctrl+Enter`) or empty send — vision-capable providers only |
+| **Screen screenshot** | Only frames already in the queue (`Ctrl+H` / capture-and-ask) — vision-capable providers only |
 | **Long-term memory** | Past meeting summaries when Intelligence memory is on and question is backward-looking |
 | **Past meeting search** | When you use the overlay search pill (Intelligence → Search past meetings) |
 
 The assistant is instructed to prioritize **what was said** when both audio and screen exist.
 
-**Note:** VeilAssist does **not** run continuous OCR or screen reading on a timer. Screen context comes from **on-demand screenshots** when you Ask with screen.
+**Note:** VeilAssist does **not** run continuous OCR or screen reading on a timer. Capture and ask are separate: queue a shot with `Ctrl+H`, then process with `Ctrl+Enter`.
 
 On a screen-led ask, the model answers the last *fully visible* question on screen (a question cut off at the screen edge is skipped). If several distinct questions are fully visible, each is answered under its own "Question 1:", "Question 2:" heading.
 
-## Auto-answer
+## Follow-ups
 
-With **Settings → General → Auto-answer questions** on, VeilAssist answers questions it hears during Listen without a hotkey. **Settings → General → Detection engine** controls how it decides a question is ready:
+VeilAssist answers when you ask. It does not answer by itself when it hears a question.
 
-| Engine | How it decides |
-|--------|----------------|
-| **AI-assisted** (default) | The moment a phrase is finalized (and again after a short pause), your chat model reads the last few turns and reports whether the other person asked a *complete, new* question, and whether answering it needs your personal background. One check runs at a time — newer speech waits and only the latest is checked next. Repeats, reworded repeats and half-repeated fragments of questions already answered this session are skipped. |
-| **Rules only** | On-device checks plus a fixed pause of about three seconds. No extra model calls. |
-
-The AI-assisted check is a short request to your configured chat provider (a few transcript lines — no screenshot). If the provider can't be reached or its reply can't be read, it tries your **Fallback provider** (see [AI providers](/docs/ai-providers)) and then falls back to rules for about 30 seconds, so auto-answer keeps working.
-
-**Repeat filter** (Strict / Balanced / Lenient) sets how alike a question must be to one already answered before it is skipped as a repeat: 85%, 90% or 95% similar. Lenient answers more rewordings; Strict skips more. The AI check also judges whether a question is the *same in meaning*, so this only controls the near-identical-wording safeguard. **Question detection** (High / Medium / Low) still sets how eagerly short utterances count; at **Low** the AI check only accepts explicit questions.
-
-**Follow-ups.** When the other person follows up on an answer you just got ("and what was the hardest part there?", "why that choice?"), the AI check flags it as a follow-up and the answer is given your previous question and answer for the last few minutes, so "that" and "there" mean something. It is answered as soon as it is heard — the other participant's speech doesn't wait for you to finish reading the last answer aloud, only your own microphone does (that is how readback is told apart). A plain "okay, thanks" or "interesting" is never treated as a question. The previous exchange is remembered in memory only, for the current Listen session, and is dropped when you press Clear or stop Listening.
-
-When the check finds that a question doesn't need your personal background (for example "what is max pooling?"), your resume and job description are left out of that answer so it isn't framed as a first-person story. Questions about you — "tell me about yourself", "describe a time you…" — always keep your profile. This applies to auto-answered questions; typed and hotkey asks are unchanged.
+- **Typed or hotkey follow-ups.** A short follow-up such as "make it shorter", "other solution" or "Continue." is sent together with your previous question and answer, so the AI knows what "that" refers to. An ordinary new question never includes an earlier answer.
+- **Spoken follow-ups.** If you press Ask with nothing typed, the other person spoke in the last 15 seconds, and what they said is short (24 words or fewer) and sounds like a follow-up ("and why that choice?"), your last two exchanges from the past 10 minutes are attached. A spoken line that merely looks like a follow-up, with nothing earlier to refer to, is answered normally from the transcript.
+- **Nothing to follow up on.** If you type a follow-up before any answer exists, the overlay says so instead of inventing one.
+- **Memory.** Earlier exchanges are kept in memory only and never written to disk. A typed or hotkey follow-up can use an answer up to 20 minutes old; a spoken one, up to 10. They are dropped when you press **Clear chat** or start or stop Listen.
 
 ## Action chips
 
@@ -61,14 +55,17 @@ During an active Listen session, quick-action chips appear above the input:
 |------|---------------|
 | **Clarify** | Simpler, shorter wording of the last answer |
 | **Follow up** | One concise line you can say next |
+| **Shorten** | A shorter version of the last answer, ready to say out loud |
+| **Code hint** | A short coding hint: approach first, then a small sketch |
+| **Brainstorm** | Three one-line angles or talking points for the current topic |
 | **Summarize** | Key points from the transcript so far |
-| **What to answer** | Ready-to-speak reply to the latest question |
+| **What to answer** | Ready-to-speak reply to the latest question. With a screenshot in the queue it sends "What should I say about this?" together with the screenshot |
 
 Click a chip to send the preset prompt through the normal Ask pipeline.
 
 ## Skills
 
-**Settings → Skills** — create reusable instruction blocks with a slug (e.g. `interview`).
+**Settings → Profile → Skills** — create reusable instruction blocks with a slug (e.g. `interview`).
 
 In the overlay input, type:
 
@@ -76,28 +73,31 @@ In the overlay input, type:
 /interview what should I say about my last project?
 ```
 
-VeilAssist injects the skill instructions plus your optional question. Starter templates are available in the Skills panel.
+VeilAssist injects the skill instructions plus your optional question. If you have no skills yet, VeilAssist adds one starter skill, **Humanize text** (`/humanize`), which you can edit or delete.
 
 ## Streaming, stop, and copy
 
 - Answers stream live into the response panel.
 - **Stop** button aborts generation mid-stream.
-- **Copy last reply** — `Ctrl+Shift+C`.
+- **Copy last assistant reply** — `Ctrl+Shift+C`.
 - **Clear chat** — `Ctrl+R` clears the overlay thread and session buffer.
 - Code blocks in responses are syntax-highlighted with a copy button.
 
-## Response style and language
+## Answer style and language
 
-**Settings → AI Provider:**
+**Settings → General → Answers:**
 
-| Setting | Options |
-|---------|---------|
-| **Response style** | Brief (summary) or Detailed (markdown) |
-| **Response language** | Optional — adds language instruction to the system prompt |
+| Setting | What it does |
+|---------|--------------|
+| **Answer structure** | A framework for behavioural answers, such as STAR, CAR or SOAR |
+| **Response format** | Bullets, conversational, or example-driven |
+| **Answer length** | Short, medium or long |
+| **Language** | The language answers are written in |
+| **Custom instructions** | Extra guidance added to every answer |
 
 ## Screenshot queue
 
-**`Ctrl+H`** — saves PNG screenshots to a queue folder under app userData for batched vision use. No overlay UI; hotkey only.
+`Ctrl+H` / `Ctrl+Shift+H` add screenshots to the queue. The overlay opens and shows **N screenshots attached** with thumbnails above the ask input. `Ctrl+Shift+Enter` captures the full screen and asks in one step. `Ctrl+Enter` processes the queue. With nothing typed, your message reads "What should I say about this?" and shows the screenshots that went with it. The queue clears after a successful answer.
 
 ## Vision requirements
 

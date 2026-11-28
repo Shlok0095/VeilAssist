@@ -3,7 +3,7 @@
 // (Previously split across General "Overlay look", General "More options" and Advance > Overlay.)
 
 import React, { useEffect, useRef, useState } from 'react'
-import { Monitor } from 'lucide-react'
+import { Monitor } from './icons'
 import AppIcon from '../shared/AppIcon'
 import { DEFAULT_HOTKEYS_MAP, OVERLAY_OPACITY_RANGE, OVERLAY_POSITION_PRESETS, OVERLAY_SIZE_LIMITS, SETTINGS_DEFAULTS } from './settingsConstants'
 import {
@@ -25,8 +25,8 @@ const FONT_OPTS = [
   { id: 'large', label: 'Large', detail: '≈16px (1.15×)' },
 ]
 const HISTORY_OPTS = [
-  { id: 'latest', label: 'Latest only', detail: 'Keep the overlay on the current exchange' },
-  { id: 'history', label: 'Full history', detail: 'Keep earlier replies visible' },
+  { id: 'history', label: 'Full thread', detail: 'Every question and answer stays above, newest at the bottom' },
+  { id: 'latest', label: 'Latest exchange', detail: 'Only the newest question and answer; earlier ones are hidden, not deleted' },
 ]
 const OPACITY_PRESETS = [
   // The number is the real opacity of the overlay window. These match the three looks the old presets (55/70/92,
@@ -199,6 +199,8 @@ export default function OverlaySettingsPanel({
   onAnswerViewChange,
   overlayAnswerPinToTopUi,
   onAnswerPinToTopChange,
+  keepOverlaySizeUi,
+  onKeepOverlaySizeChange,
   overlayW,
   overlayH,
   onOverlayWChange,
@@ -231,6 +233,7 @@ export default function OverlaySettingsPanel({
     await onFocusModeChange?.(SETTINGS_DEFAULTS.overlayFocusMode)
     await onAnswerViewChange?.(SETTINGS_DEFAULTS.overlayAnswerView)
     await onAnswerPinToTopChange?.(SETTINGS_DEFAULTS.overlayAnswerPinToTop)
+    await onKeepOverlaySizeChange?.(SETTINGS_DEFAULTS.keepOverlaySize)
 
     await onOverlayMousePassthroughChange?.(SETTINGS_DEFAULTS.overlayMousePassthroughEnabled)
     await onHideFromTaskbarChange?.(SETTINGS_DEFAULTS.hideFromTaskbarEnabled)
@@ -276,7 +279,7 @@ export default function OverlaySettingsPanel({
         <SettingsRow label="Focus mode" hint="Hide the input until tapped, for more answer space." anchor="focus-mode">
           <ToggleSwitch checked={overlayFocusModeUi} onChange={onFocusModeChange} />
         </SettingsRow>
-        <SettingsRow label="Answer history" hint="Show only the latest answer, or keep earlier replies." anchor="answer-history">
+        <SettingsRow label="Answer history" hint="Keep the whole thread, or show only the newest exchange." anchor="answer-history">
           <CheckmarkSelect
             value={overlayAnswerViewUi}
             onChange={onAnswerViewChange}
@@ -286,12 +289,15 @@ export default function OverlaySettingsPanel({
         </SettingsRow>
         <SettingsRow
           label="Pin answers to top"
-          hint="While the AI streams, keep the latest answer at the top unless you scroll away."
+          hint="Reading mode: a new answer opens at its first line instead of following the newest text as it streams."
           anchor="pin-answers"
         >
           <ToggleSwitch checked={overlayAnswerPinToTopUi} onChange={onAnswerPinToTopChange} />
         </SettingsRow>
-        <SettingsFieldHint>Newest answers appear at the top. Scroll down for earlier exchanges.</SettingsFieldHint>
+        <SettingsFieldHint>
+          The thread reads top to bottom with the newest answer last. While you scroll up to read, it holds still and a
+          Jump to latest button appears.
+        </SettingsFieldHint>
       </SettingsSection>
 
       <SettingsSection title="Window" description="Clicks and taskbar behavior.">
@@ -319,6 +325,13 @@ export default function OverlaySettingsPanel({
           onOverlayHChange={onOverlayHChange}
           onApplyOverlaySize={onApplyOverlaySize}
         />
+        <SettingsRow
+          label="Keep overlay size"
+          hint="The overlay stays as wide and tall as it got or you set it. Turn off to shrink it back after each answer."
+          anchor="keep-overlay-size"
+        >
+          <ToggleSwitch checked={keepOverlaySizeUi !== false} onChange={onKeepOverlaySizeChange} />
+        </SettingsRow>
         <SettingsRow
           label="Move overlay to"
           hint={moveNote || 'Snap the expanded panel to a corner of the screen it is on.'}

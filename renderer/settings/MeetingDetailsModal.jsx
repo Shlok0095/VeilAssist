@@ -6,6 +6,7 @@ import { createIpcShim } from '../shared/ipcShim'
 import SimpleMarkdown from '../shared/SimpleMarkdown'
 import { formatMeetingDuration, formatMeetingWhen } from './settingsFormatters'
 import { useDialogA11y } from './SettingsComponents'
+import SendRecapDialog from './SendRecapDialog'
 import { emitSettingsToast, toastExportResult } from './settingsToast'
 
 const ipc = createIpcShim()
@@ -90,7 +91,7 @@ function FollowUpDialog({ text, onClose }) {
   )
 }
 
-export default function MeetingDetailsModal({ sessionId, onClose, followUpDraftEnabled }) {
+export default function MeetingDetailsModal({ sessionId, onClose, followUpDraftEnabled, onOpenTab }) {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
   const [speakerMe, setSpeakerMe] = useState('Me')
@@ -98,6 +99,10 @@ export default function MeetingDetailsModal({ sessionId, onClose, followUpDraftE
   const [followUpOpen, setFollowUpOpen] = useState(false)
   const [followUpText, setFollowUpText] = useState('')
   const [followUpBusy, setFollowUpBusy] = useState(false)
+  const [sendOpen, setSendOpen] = useState(false)
+  const [askQuestion, setAskQuestion] = useState('')
+  const [askAnswer, setAskAnswer] = useState('')
+  const [askBusy, setAskBusy] = useState(false)
   const cardRef = useRef(null)
   const titleId = useId()
   // The session dialog yields Escape to the follow-up dialog while that one is open (top of the stack wins).
@@ -147,6 +152,23 @@ export default function MeetingDetailsModal({ sessionId, onClose, followUpDraftE
       setFollowUpBusy(false)
     }
   }, [session?.id])
+
+  const askMeeting = useCallback(async () => {
+    if (!session?.id || !ipc || !askQuestion.trim()) return
+    setAskBusy(true)
+    try {
+      const r = await ipc.invoke('meeting-sessions:ask', session.id, askQuestion.trim())
+      if (!r?.ok && r?.error) {
+        emitSettingsToast({ tone: 'error', message: 'Could not answer', detail: r.error })
+        return
+      }
+      setAskAnswer(String(r?.text || ''))
+    } catch (e) {
+      emitSettingsToast({ tone: 'error', message: 'Could not answer', detail: e?.message || String(e) })
+    } finally {
+      setAskBusy(false)
+    }
+  }, [session?.id, askQuestion])
 
   if (!sessionId) return null
 
@@ -283,6 +305,40 @@ export default function MeetingDetailsModal({ sessionId, onClose, followUpDraftE
                   </div>
                 </section>
               ) : null}
+
+              <section>
+                <h3 className="text-[11.5px] font-semibold text-zinc-500">Ask about this meeting</h3>
+                <p className="mt-1 text-[11px] text-zinc-600">Uses the saved summary and transcript with your chat provider.</p>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={askQuestion}
+                    onChange={(e) => setAskQuestion(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        void askMeeting()
+                      }
+                    }}
+                    placeholder="What were the action items?"
+                    className="input-shadow min-w-0 flex-1 px-3 py-2 text-sm"
+                    aria-label="Question about this meeting"
+                  />
+                  <button
+                    type="button"
+                    disabled={askBusy || !askQuestion.trim()}
+                    onClick={() => void askMeeting()}
+                    className="btn-glow shrink-0 px-4 py-2 text-xs"
+                  >
+                    {askBusy ? 'Asking…' : 'Ask'}
+                  </button>
+                </div>
+                {askAnswer ? (
+                  <div className="mt-2 rounded-lg border border-white/[0.06] bg-black/25 p-3 text-[13px] leading-relaxed text-zinc-300">
+                    <SimpleMarkdown text={askAnswer} />
+                  </div>
+                ) : null}
+              </section>
             </div>
           )}
         </div>
@@ -311,12 +367,32 @@ export default function MeetingDetailsModal({ sessionId, onClose, followUpDraftE
           >
             Export
           </button>
+          <button
+            type="button"
+            disabled={!session}
+            onClick={() => setSendOpen(true)}
+            className="btn-ghost px-3 py-2 text-xs"
+            aria-haspopup="dialog"
+          >
+            Send to…
+          </button>
           <button type="button" onClick={onClose} className="btn-ghost ml-auto px-3 py-2 text-xs">
             Close
           </button>
         </footer>
 
         {followUpOpen ? <FollowUpDialog text={followUpText} onClose={() => setFollowUpOpen(false)} /> : null}
+        {sendOpen && session?.id ? (
+          <SendRecapDialog
+            sessionId={session.id}
+            onClose={() => setSendOpen(false)}
+            onOpenTab={(tab, section) => {
+              // Leave the meeting window first, then switch Settings to the other tab.
+              onClose()
+              onOpenTab?.(tab, section)
+            }}
+          />
+        ) : null}
       </div>
     </div>
   )

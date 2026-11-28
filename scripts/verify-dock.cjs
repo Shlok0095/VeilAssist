@@ -6,6 +6,11 @@
 // Usage (macOS only): node_modules/.bin/electron scripts/verify-dock.cjs
 // Exit code 0 = all assertions passed, 1 = regression detected.
 
+// macOS-only: decided before anything loads Electron or the Dock policy, so other platforms skip cleanly.
+if (process.platform !== 'darwin') {
+  console.log('verify-dock: SKIPPED (Dock APIs are macOS-only)')
+  process.exit(0)
+}
 const { app, BrowserWindow, Tray, nativeImage, clipboard, Notification } = require('electron')
 const path = require('path')
 

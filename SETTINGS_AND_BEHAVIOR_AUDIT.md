@@ -29,7 +29,7 @@ So answers mentioning **SoftSensor.ai**, **first-person interview tone**, or **C
 1. **“Enable smart features” OFF ≠ minimal context.** It disables *selective* routing and injects **more** resume/JD/reference content on every Ask (`useAll = true`).
 2. **Interview mode hard-codes STAR** in session rules while General lets you pick **CAR** — both apply; the model merges them (can feel redundant).
 3. **`answerStyle` (brief/detailed)** affects **overlay layout only**; LLM shape is driven by **`responseFormat`** + interview suffix. Old “Response style” in user-guide docs is stale.
-4. **“Answer history: Latest only”** is saved and synced to overlay state but **not consumed** by `ResponsePanel` — UI always shows full thread.
+4. ~~“Answer history: Latest only” not consumed~~ — fixed: the setting is now "Answer history: Full thread / Latest exchange" and `ResponsePanel` honours it.
 5. **General vs Advance** split overlay controls across two tabs (opacity/font in General; teleprompter/size in Advance).
 
 ---
@@ -192,7 +192,7 @@ header (`SettingsPage` `onReset` → `ResetToDefaultButton`). Sections and rows 
 | Answer length | `answerLength` | Yes — word target + `maxTokens` | Font if auto-scroll on | **WIRED** |
 | Response language | `aiResponseLanguage` | Yes — language block | No | **WIRED** |
 | Conversation follow-ups | `conversationFollowUpsEnabled` | Yes — `resolveConversationFollowUp` | No | **WIRED** (default off) |
-| Answer history | `overlayAnswerView` | No | **INERT** | State loaded in `App.jsx`, never passed to `ResponsePanel` |
+| Answer history ("Full thread" / "Latest exchange") | `overlayAnswerView` | No | **WIRED** | `ResponsePanel` shows every turn, or only the newest exchange; earlier ones are hidden, not deleted |
 
 **Format → display mapping (`lib/interviewSettingsCatalog.cjs`):**
 
