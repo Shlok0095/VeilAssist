@@ -166,6 +166,20 @@ function AndroidMirrorBody({
     }
   }
 
+  const queuePhoneScreenshot = async () => {
+    if (!ipc) return
+    setMirrorBusy(true)
+    setMirrorErr('')
+    try {
+      const out = await ipc.invoke('phone-mirror:queue-screenshot')
+      if (!out?.ok) setMirrorErr(out?.error || 'Could not queue phone screenshot')
+    } catch (e) {
+      setMirrorErr(e?.message || 'Could not queue phone screenshot')
+    } finally {
+      setMirrorBusy(false)
+    }
+  }
+
   return (
     <>
       <SettingsRow label="Required tools" hint="adb and scrcpy must be installed and on your PATH." anchor="mirror-tools">
@@ -195,7 +209,7 @@ function AndroidMirrorBody({
 
       <SettingsRow
         label="Max width"
-        hint={sizeNote || `Largest mirror dimension in pixels (${MIRROR_MIN} to ${MIRROR_MAX}).`}
+        hint={`${sizeNote || `Largest mirror dimension in pixels (${MIRROR_MIN} to ${MIRROR_MAX}).`} Applies the next time the mirror starts.`}
         htmlFor="phone-mirror-max-size"
         anchor="mirror-max-size"
       >
@@ -217,6 +231,21 @@ function AndroidMirrorBody({
         anchor="mirror-include-in-ask"
       >
         <ToggleSwitch checked={phoneMirrorIncludeInAsk} onChange={onPhoneMirrorIncludeInAskChange} />
+      </SettingsRow>
+
+      <SettingsRow
+        label="Queue for Ask"
+        hint="Capture the phone screen into the overlay queue (same as Natively phone mirror extras). Use Ctrl+Enter to ask with queued shots."
+        anchor="mirror-queue-screenshot"
+      >
+        <button
+          type="button"
+          className="btn-ghost px-3.5 py-2 text-xs"
+          disabled={mirrorBusy || !mirrorStatus?.mirroring}
+          onClick={() => void queuePhoneScreenshot()}
+        >
+          {mirrorBusy ? 'Working…' : 'Add to queue'}
+        </button>
       </SettingsRow>
 
       <SettingsRow
@@ -302,13 +331,30 @@ export default function PhoneLinkSettingsPanel({
   return (
     <SettingsPanelShell
       embedded={embedded}
-      title="Phone"
-      description="Pair a phone for audio, or mirror an Android screen."
+      title="Companion"
+      description="Phone teleprompter, remote mic, and Android screen mirror. Everything stays on your local network."
       onReset={resetPhone}
     >
-      <SettingsSection title="Phone Link" description="Pair over the same Wi-Fi with a QR code." anchor="phone-link">
+      <SettingsSection title="Phone companion" description="Pair over the same Wi-Fi with a QR code." anchor="phone-link">
+        <div className="connector-master-card companion-master-card" data-settings-anchor="companion-master">
+          <div className="connector-master-copy">
+            <p className="connector-master-title">Phone Link</p>
+            <p className="connector-master-hint">
+              Scan the QR on your phone to open the teleprompter companion. Answers stream live; remote mic is optional.
+              Nothing leaves this Wi-Fi until you ask from the desktop.
+            </p>
+            {phoneLinkEnabled && status?.running ? (
+              <p className="connector-master-status" role="status">
+                <span className="connector-chip connector-chip-ready">Running</span>
+                <span className="connector-hint">
+                  Port {status.port} · {status.connectedClients || 0} phone(s)
+                </span>
+              </p>
+            ) : null}
+          </div>
+        </div>
         <SettingsRow label="Allow phone connections" hint="Let a phone on the same Wi-Fi connect to this PC." anchor="phone-link-toggle">
-          <ToggleSwitch checked={phoneLinkEnabled} onChange={onPhoneLinkEnabledChange} />
+          <ToggleSwitch checked={phoneLinkEnabled} onChange={onPhoneLinkEnabledChange} aria-label="Allow phone connections" />
         </SettingsRow>
 
         <SettingsRow

@@ -24,7 +24,7 @@ Thumbs.db
 # Development and test artifacts
 .test-cache/
 .test-tmp/
-.natively-*.txt
+.provider-notes-*.txt
 .npm-cache/
 .cache/
 onnx-community/
@@ -55,3 +55,10 @@ graphify-out/
 native/veilassist-audio/target/
 native/veilassist-audio/node_modules/
 native/veilassist-audio/*.node.bak
+
+# Local Natively RE evidence (large; never ship)
+nativelyevidences/
+
+tmp-*.cjs
+reports/live-qa-battery-*.json
+

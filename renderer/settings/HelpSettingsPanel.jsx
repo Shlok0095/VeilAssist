@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw } from './icons'
 import { createIpcShim } from '../shared/ipcShim'
 import AppIcon from '../shared/AppIcon'
 import HelpGuideMarkdown, { splitGuideChapters } from './HelpGuideMarkdown'

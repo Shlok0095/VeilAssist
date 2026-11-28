@@ -193,12 +193,13 @@ if (!mainSrc.includes('getAnswerStyleSuffix(')) {
   fail('main/index.js still uses getAnswerStyleSuffix')
 }
 
-// 9. Overlay manual ask path; auto triggers are rejected
+// 9. Overlay manual ask path; automatic asks are accepted only while Auto Answer is on (opt-in, off by default)
 const overlayApp = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'overlay', 'App.jsx'), 'utf8')
-if (overlayApp.includes("ipc?.invoke('ask-ai-with-transcript'") && overlayApp.includes('if (opts.auto === true) return')) {
-  pass('overlay App.jsx: manual ask IPC; auto triggers rejected')
+const autoGate = /const isAuto = opts\.auto === true[\s\S]*?if \(isAuto\) \{\s*\n\s*if \(!assistAutoTriggerRef\.current\) return false/
+if (overlayApp.includes("ipc?.invoke('ask-ai-with-transcript'") && autoGate.test(overlayApp) && !overlayApp.includes('if (opts.auto === true) return')) {
+  pass('overlay App.jsx: manual ask IPC; automatic asks only while Auto Answer is on')
 } else {
-  fail('overlay App.jsx: manual ask IPC; auto triggers rejected')
+  fail('overlay App.jsx: manual ask IPC; automatic asks only while Auto Answer is on')
 }
 
 // 10. Settings UI exposes structure/format + language
@@ -236,10 +237,14 @@ if (stripSelfReadback('what is machine learning?', mlAnswer) === 'what is machin
 } else {
   fail('stripSelfReadback keeps what is machine learning?')
 }
-if (overlayApp.includes('assistAutoTriggerRef.current = false') && overlayApp.includes('stripSelfReadback')) {
-  pass('overlay App.jsx keeps self-readback helpers; auto-answer forced off')
+if (
+  overlayApp.includes('const assistAutoTriggerRef = useRef(false)') // off until the stored setting says otherwise
+  && overlayApp.includes('assistAutoTriggerRef.current = v === true') // follows the stored setting
+  && overlayApp.includes('stripSelfReadback')
+) {
+  pass('overlay App.jsx keeps self-readback helpers; auto-answer is off by default and follows the setting')
 } else {
-  fail('overlay App.jsx keeps self-readback helpers; auto-answer forced off')
+  fail('overlay App.jsx keeps self-readback helpers; auto-answer is off by default and follows the setting')
 }
 
 if (
@@ -254,10 +259,10 @@ if (
   fail('overlay App.jsx clears transcript after successful manual ask (2026.11.01.03.01-aligned)')
 }
 
-if (overlayApp.includes("if (opts.auto === true) return")) {
-  pass('overlay App.jsx hard-rejects auto-answer asks')
+if (autoGate.test(overlayApp) && !overlayApp.includes('if (opts.auto === true) return')) {
+  pass('overlay App.jsx accepts auto-answer asks (gated by the Auto Answer setting, no hard reject)')
 } else {
-  fail('overlay App.jsx hard-rejects auto-answer asks')
+  fail('overlay App.jsx accepts auto-answer asks (gated by the Auto Answer setting, no hard reject)')
 }
 
 if (displayPanel.includes('Custom instructions') && displayPanel.includes('Add filler words to sound natural')) {

@@ -67,8 +67,9 @@ async function offline() {
   await check('Groq generation turns thinking off so the spoken answer is visible', () => {
     const params = groqFastVisionInferParams()
     assert.equal(params.reasoning_effort, 'none')
-    assert.ok(params.temperature > 0)
-    assert.ok(params.temperature < 1)
+    // Interactive sampling — temp 0.4 made the same screen ask invent different code.
+    assert.equal(params.temperature, 0.2)
+    assert.equal(params.seed, 7)
   })
 }
 

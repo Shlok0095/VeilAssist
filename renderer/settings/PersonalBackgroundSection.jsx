@@ -1,8 +1,8 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
-// Global resume + JD — separate from modes (Natively "Personal Intelligence").
+// Global resume + JD — separate from modes (reference "Personal Intelligence").
 
 import React, { useMemo } from 'react'
-import { Briefcase, FileUser, Upload, X } from 'lucide-react'
+import { Briefcase, FileUser, Upload, X } from './icons'
 import AppIcon from '../shared/AppIcon'
 import { SaveStatusBadge, SettingsCollapsible } from './SettingsComponents'
 
@@ -63,7 +63,7 @@ export default function PersonalBackgroundSection({
             onChange={(e) => onResumeChange?.(e.target.value.slice(0, RESUME_MAX))}
             onBlur={() => onResumeBlur?.()}
             rows={5}
-            placeholder="Paste resume text or upload PDF, TXT, or MD…"
+            placeholder="Paste resume text or upload PDF, DOCX, TXT, or MD…"
             className="input-shadow min-h-[110px] w-full resize-y px-3 py-2.5 text-[13px] leading-relaxed"
           />
           <div className="flex flex-wrap items-center gap-2">

@@ -2,7 +2,7 @@
 // Phase 5 — manage local skills invoked via /skill-name in the overlay.
 
 import React, { useCallback, useEffect, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from './icons'
 import { createIpcShim } from '../shared/ipcShim'
 import AppIcon from '../shared/AppIcon'
 import { ConfirmDialog, SettingsFieldLabel, SettingsPanelShell, SettingsSection } from './SettingsComponents'
@@ -122,12 +122,12 @@ export default function SkillsSettingsPanel({ embedded = false }) {
     <SettingsPanelShell
       embedded={embedded}
       title="Skills"
-      description="Custom instructions invoked from the overlay with /skill-name — e.g. /interview or /sales what should I say?"
+      description="Custom instructions invoked from the overlay with /skill-name, for example /interview or /sales what should I say?"
     >
       <SettingsSection title="How to use">
         <p className="text-[12px] leading-relaxed text-zinc-500">
           Type <span className="font-mono text-zinc-300">/your-skill</span> plus an optional question in the overlay input.
-          The skill body is appended to the system prompt for that ask only — no change to speech or screen capture.
+          The skill body is appended to the system prompt for that ask only. It does not change speech or screen capture.
         </p>
       </SettingsSection>
 
@@ -191,6 +191,7 @@ export default function SkillsSettingsPanel({ embedded = false }) {
                 type="text"
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
+                aria-label="Skill display name"
                 className="input-shadow w-full px-3 py-2 text-sm"
               />
             </div>
@@ -200,6 +201,7 @@ export default function SkillsSettingsPanel({ embedded = false }) {
                 type="text"
                 value={draftDescription}
                 onChange={(e) => setDraftDescription(e.target.value)}
+                aria-label="Skill short description"
                 className="input-shadow w-full px-3 py-2 text-sm"
               />
             </div>
@@ -236,7 +238,7 @@ export default function SkillsSettingsPanel({ embedded = false }) {
       </div>
 
       <SettingsSection title="Starter templates">
-        <p className="mb-3 text-[11px] text-zinc-600">One-click install — you can edit the text after adding.</p>
+        <p className="mb-3 text-[11px] text-zinc-600">One-click install. You can edit the text after adding.</p>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"

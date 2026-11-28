@@ -199,7 +199,9 @@ if (/extra_user_instructions/i.test(fromCustomStore) && /Use Hinglish fillers/i.
 if (
   mainSrc.includes('Answer length setting applies to ALL chat providers') &&
   !/isFastVisionModel/.test(mainSrc) &&
-  /const maxTokens = maxTokensForAnswerLength\(answerLength/.test(mainSrc)
+  // An explicit coding-contract follow-up may set a tighter budget; otherwise the Answer length setting decides.
+  /const contractMaxTokens = maxTokensForCodingContract\(followUp\?\.explicitCodingContract\)/.test(mainSrc) &&
+  /contractMaxTokens != null\s*\?\s*contractMaxTokens\s*:\s*maxTokensForAnswerLength\(answerLength/.test(mainSrc)
 ) {
   pass('main/index.js maxTokens from answerLength for every provider')
 } else {

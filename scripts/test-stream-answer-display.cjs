@@ -38,7 +38,7 @@ test('StreamingAnswerPreview renders MarkdownNodes (not stripped plain text)', (
   assert(panel.includes('<MarkdownNodes nodes={nodes}'), 'live stream uses MarkdownNodes')
   assert(
     !/StreamingAnswerPreview[\s\S]{0,900}stripMarkdownForStreamDisplay/.test(panel),
-    'stream preview must not strip markdown like the old Natively path',
+    'stream preview must not strip markdown',
   )
   assert(panel.includes('normalizeInterviewAnswerMarkdown'), 'IM-style bullet/Takeaway normalize before paint')
 })

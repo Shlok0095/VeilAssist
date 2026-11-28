@@ -5,8 +5,8 @@ export const SITE_WINDOWS_BUILD_MANIFEST = {
   "releaseTag": "interview-v1.0.0",
   "installerDownloadUrl": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.0/VeilAssistSetup1.0.0.exe",
   "portableDownloadUrl": "https://github.com/Shlok0095/VeilAssist/releases/download/interview-v1.0.0/VeilAssist1.0.0.exe",
-  "builtAt": "2026-11-24T18:03:19.781Z",
-  "installerSize": 180957546,
-  "portableSize": 180686361,
-  "installerSha256": "977d94deac7227b7f9d00754d6d8d147b2a8d9850a8541e53e690904ffc731b0"
+  "builtAt": "2026-11-28T18:39:03.065Z",
+  "installerSize": 182573522,
+  "portableSize": 182302335,
+  "installerSha256": "95fba0c55ef197d87a6b1571d826901c7f4c7d52c47d96157cc90e0e4c05d0c9"
 } as const

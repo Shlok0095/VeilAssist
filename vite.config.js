@@ -29,8 +29,25 @@ function copyRawScripts(pages) {
   }
 }
 
+/** Plain HTML cropper (no React bundle) — copy into out/ for packaged loads. */
+function copyCropperAssets() {
+  return {
+    name: 'copy-cropper-assets',
+    writeBundle() {
+      const srcDir = path.join(__dirname, 'renderer', 'cropper')
+      const destDir = path.join(__dirname, 'out', 'cropper')
+      if (!fs.existsSync(srcDir)) return
+      fs.mkdirSync(destDir, { recursive: true })
+      for (const name of ['index.html', 'cropper.js', 'cropper.css']) {
+        const src = path.join(srcDir, name)
+        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(destDir, name))
+      }
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), copyRawScripts(['settings', 'quit-confirm'])],
+  plugins: [react(), copyRawScripts(['settings', 'quit-confirm']), copyCropperAssets()],
   root: path.join(__dirname, 'renderer'),
   base: './',
   server: {
@@ -46,6 +63,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         'overlay/index': path.join(__dirname, 'renderer', 'overlay', 'index.html'),
+        'overlay-aux/index': path.join(__dirname, 'renderer', 'overlay-aux', 'index.html'),
         'settings/index': path.join(__dirname, 'renderer', 'settings', 'index.html'),
         'onboarding/index': path.join(__dirname, 'renderer', 'onboarding', 'index.html'),
         'consent/index': path.join(__dirname, 'renderer', 'consent', 'index.html'),

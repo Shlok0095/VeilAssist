@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VeilAssist. Meeting prompt/documents and General purposes.
 
 import React, { useState } from 'react'
-import { Trash2, Upload } from 'lucide-react'
+import { Trash2, Upload } from './icons'
 import AppIcon from '../shared/AppIcon'
 import { ConfirmDialog } from './SettingsComponents'
 import SelectRow from './SelectRow'

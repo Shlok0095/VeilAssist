@@ -66,18 +66,9 @@ export const QUESTION_REPEAT_SENSITIVITIES = [
   { value: 'lenient', label: 'Lenient', detail: 'Drop only near-identical repeats (95% similar)' },
 ]
 
-export const MEETING_LANGUAGES = [
-  { value: 'en', label: 'English (Default)' },
-  { value: 'en-US', label: 'English (United States)' },
-  { value: 'en-IN', label: 'English (India)' },
-  { value: 'hi', label: 'Hindi' },
-  { value: 'en_hi_hinglish', label: 'Hinglish' },
-  { value: 'es', label: 'Spanish' },
-  { value: 'fr', label: 'French' },
-  { value: 'de', label: 'German' },
-  { value: 'pt', label: 'Portuguese' },
-  { value: 'zh', label: 'Chinese' },
-  { value: 'ja', label: 'Japanese' },
-  { value: 'ko', label: 'Korean' },
-  { value: 'ar', label: 'Arabic' },
-]
+import { listenLanguageOptions } from '../../lib/listenLanguages.js'
+
+export const MEETING_LANGUAGES = listenLanguageOptions().map((o) => ({
+  value: o.value,
+  label: o.label,
+}))

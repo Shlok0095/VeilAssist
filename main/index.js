@@ -7,7 +7,10 @@ const path = require('path')
 const fs = require('fs')
 const fsPromises = require('fs').promises
 
-app.setPath('userData', path.join(app.getPath('appData'), 'VeilAssist-v2'))
+// Dev builds only: scripts/e2e-*.cjs run the real app against a throw-away profile (own store, own single-instance lock)
+// so a test never touches the user's settings or collides with a running copy.
+const e2eUserDataDir = !app.isPackaged ? String(process.env.VEILASSIST_E2E_USER_DATA || '').trim() : ''
+app.setPath('userData', e2eUserDataDir || path.join(app.getPath('appData'), 'VeilAssist-v2'))
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
 
 // Stable identity used by safeStorage's Keychain service on macOS.
@@ -87,6 +90,8 @@ function win32Bg() {
   return win32BackgroundWindowModule
 }
 const { resolveOverlayMouseCapture, pointInRegions, isInChromeGutter, resolveBoundedChromeCapture } = require('../lib/overlayMousePolicy')
+const overlayGeometry = require('../lib/overlayGeometry.cjs')
+const { createOverlayAux } = require('../lib/overlayAux.cjs')
 const { resolveSystemPrompt } = require('../lib/defaultSystemPrompt')
 const { getInterviewAnswerSuffixFromStore, getAnswerOutputRulesReminderFromStore } = require('../lib/interviewAnswerPrompt.cjs')
 const {
@@ -109,6 +114,104 @@ const {
 const hotkeys = require('../lib/hotkeys')
 const screenCapture = require('../lib/screenCapture')
 const screenshotQueue = require('../lib/screenshotQueue')
+const { CropperWindowHelper } = require('../lib/cropperWindowHelper.cjs')
+const {
+  applyProcessDisguise,
+  normalizeDisguiseMode,
+  listDisguiseModes,
+  disguiseAppName,
+} = require('../lib/processDisguise.cjs')
+
+function currentDisguiseBrandName() {
+  try {
+    const { resolveBrandName } = require('../lib/branding')
+    return resolveBrandName(store.get('brandName'))
+  } catch (_) {
+    return 'VeilAssist'
+  }
+}
+
+/** Re-apply process disguise: title + AUMID + per-mode fake icons (evidence _applyDisguise). */
+function syncProcessDisguise(mode = store.get('processDisguiseMode')) {
+  const windows = BrowserWindow.getAllWindows().filter((w) => w && !w.isDestroyed())
+  const projectRoot = path.join(__dirname, '..')
+  const brandIcoCandidates = [
+    path.join(projectRoot, 'build', 'app.ico'),
+    app.isPackaged ? path.join(process.resourcesPath, 'app.ico') : null,
+  ]
+  const brandIco = brandIcoCandidates.find((p) => p && fs.existsSync(p)) || null
+  const applied = applyProcessDisguise(mode, {
+    appName: currentDisguiseBrandName(),
+    packaged: app.isPackaged === true,
+    windows,
+    brandIconPath: getWindowIcon() || undefined,
+    brandIcoPath: brandIco || undefined,
+    fallbackBrandIconPath: APP_ICON || path.join(projectRoot, 'logo.png'),
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    projectRoot,
+    setDockIcon: (img) => {
+      try {
+        if (process.platform === 'darwin' && app.dock?.setIcon) app.dock.setIcon(img)
+      } catch (_) {}
+    },
+  })
+  // Tray is what users often see when windows skip the taskbar — swap it too.
+  try {
+    syncTrayDisguiseIcon(applied)
+  } catch (_) {}
+  return applied
+}
+
+let trayDisguiseImage = null
+function syncTrayDisguiseIcon(applied) {
+  if (!tray || tray.isDestroyed?.()) return
+  const mode = applied?.mode || 'off'
+  if (mode === 'off' || !applied?.iconPath) {
+    trayDisguiseImage = null
+    tray.setImage(createTrayIcon(sessionActive))
+    return
+  }
+  try {
+    const img = nativeImage.createFromPath(applied.iconPath)
+    if (img.isEmpty()) {
+      trayDisguiseImage = null
+      tray.setImage(createTrayIcon(sessionActive))
+      return
+    }
+    trayDisguiseImage = img.resize({ width: 16, height: 16 })
+    tray.setImage(trayDisguiseImage)
+  } catch (_) {
+    trayDisguiseImage = null
+    try {
+      tray.setImage(createTrayIcon(sessionActive))
+    } catch (__) {}
+  }
+}
+
+/**
+ * Evidence windowTitleGuard: while Undetectable (or an active disguise), stop the
+ * HTML <title> from clobbering the Task Manager / window title we just set.
+ */
+function attachDisguiseTitleGuard(win) {
+  if (!win || win.isDestroyed()) return
+  const wc = win.webContents
+  if (!wc || wc.isDestroyed?.()) return
+  if (wc.__veilDisguiseTitleGuard) return
+  wc.__veilDisguiseTitleGuard = true
+  wc.on('page-title-updated', (event) => {
+    const mode = normalizeDisguiseMode(store.get('processDisguiseMode'))
+    if (!isStealthModeEnabled() && mode === 'off') return
+    try {
+      event.preventDefault()
+    } catch (_) {}
+    try {
+      if (!win.isDestroyed()) {
+        win.setTitle(disguiseAppName(mode, process.platform, currentDisguiseBrandName()).trim())
+      }
+    } catch (_) {}
+  })
+}
 const providers = require('../lib/providers')
 const { isMultimodalChatModel, DEFAULT_GROQ_CHAT_MODEL } = require('../lib/chatMultimodalModels')
 const { formatUserFacingChatError } = require('../lib/chatStreamFallback')
@@ -127,7 +230,103 @@ const {
 } = require('../lib/transcriptionRouting')
 const sessionMemory = require('../lib/sessionMemory')
 const sessionRecorder = require('../lib/sessionRecorder')
-const { normalizeFollowUpQuestion } = require('../lib/followUpResolver')
+const {
+  normalizeFollowUpQuestion,
+  resolveConversationFollowUp,
+  resolveAutoFollowUp,
+  isAutoFollowUp,
+  lastSpokenLine,
+  buildContextBlock: buildFollowUpContextBlock,
+  maxTokensForCodingContract,
+  describeScreenTurnQuestion,
+  looksLikeNonAnswer,
+} = require('../lib/followUpResolver')
+const {
+  buildCodingContractPrompt,
+  inheritInlineScript,
+  withActiveCodingProblem,
+  looksLikeCodingAnswer,
+} = require('../lib/codingFollowup.cjs')
+const {
+  resolveCodingPromptSignals,
+  isPromotedScreenCodingTurn,
+  screenPromotedCodingSignals,
+  isRepeatPressAsk,
+} = require('../lib/codingPromptSignals.cjs')
+const { codingConversationState } = require('../lib/codingConversationState.cjs')
+const { createConversationMemoryService } = require('../lib/conversationMemoryService')
+const { createAskRequestState } = require('../lib/askRequestState.cjs')
+const { buildGlobalChatThreadBlock } = require('../lib/globalChatThread.cjs')
+const {
+  searchMeetingSessions,
+  toPastMeetingSearchHits,
+  formatMeetingRecallBlock,
+} = require('../lib/meetingRecall')
+
+/**
+ * Last answers of the current conversation, in RAM only (never written to disk). A typed or hotkey follow-up
+ * ("other solution", "make it shorter", "Continue.") is resolved against it; every other ask stays single-turn, so an
+ * earlier answer is never fed back into an unrelated question. Cleared on Clear chat and when Listen stops.
+ */
+const conversationMemory = createConversationMemoryService()
+/** Selective screenshot cropper (Cmd+Shift+H). */
+const cropperWindowHelper = new CropperWindowHelper()
+/** Overlay vs Global Chat each keep their own AbortController and event target. */
+const askRequestState = createAskRequestState()
+const { setSttResponsiveness } = require('../lib/sttTiming.cjs')
+
+const { createRetrievalService } = require('../lib/retrieval/index.cjs')
+const { applyRetrievalToContext } = require('../lib/retrievalContext.cjs')
+const { gatherRetrievalPorts } = require('../lib/retrievalPorts.cjs')
+const { createVectorMemoryStore } = require('../lib/vectorMemory')
+const { createHindsightAdapter } = require('../lib/hindsightAdapter')
+const { createHindsightLocalServer } = require('../lib/hindsightLocalServer')
+const { createLongTermMemoryStore } = require('../lib/longTermMemory')
+const { makeUsagePreviews } = require('../lib/usagePreviews.cjs')
+/**
+ * Smart retrieval (embeddings + reranker). Off by default. When on, a LARGE resume or document block is replaced by
+ * the passages that answer the question; any failure keeps the whole block exactly as before (lib/retrievalContext.cjs).
+ */
+// On-device models (downloaded once on first use) live under the user data folder, next to the other local models.
+const retrievalService = createRetrievalService({
+  getStore: (k) => store.get(k),
+  modelDir: path.join(app.getPath('userData'), 'models', 'retrieval'),
+})
+const vectorMemory = createVectorMemoryStore({
+  memoryRoot: path.join(app.getPath('userData'), 'memory'),
+  store,
+})
+const longTermMemory = createLongTermMemoryStore(store)
+const hindsightAdapter = createHindsightAdapter({ store })
+const localRecallServer = createHindsightLocalServer({
+  storeGet: (key) => store.get(key),
+  longTermMemory,
+  vectorMemory,
+})
+if (store.get('hindsightAutoStartEnabled') === true) {
+  void localRecallServer.start().catch((error) => {
+    console.warn('[recall] local gateway did not start:', error?.message || error)
+  })
+}
+const RETRIEVAL_SETTING_KEYS = new Set([
+  'retrievalEnabled',
+  'embeddingProvider',
+  'embeddingModel',
+  'embeddingDimensions',
+  'rerankerProvider',
+  'rerankerModel',
+  'customRerankerUrl',
+  'customRerankerKey',
+  'customRerankerModel',
+  'customRerankerFormat',
+  'retrievalFallbackLocal',
+  'voyageKey',
+  'nvidiaKey',
+])
+let retrievalReindexTimer = null
+/** A follow-up this long after the answer it refers to is almost certainly a new topic. */
+const FOLLOW_UP_MAX_AGE_MS = 20 * 60 * 1000
+
 const { extractStructuredActiveQuestion } = require('../lib/transcriptQuestionSelector.cjs')
 const { createMeetingSessionsStore } = require('../lib/meetingSessions')
 const { generateMeetingSummary } = require('../lib/meetingSummary')
@@ -156,15 +355,32 @@ const {
   formatAnsweredQuestionsBlock,
 } = require('../lib/autoAnswerTranscript.cjs')
 const {
+  createSimpleAutoAnswerRuntime,
+  detectVerdictToJudgeJson,
+} = require('../lib/simpleAutoAnswerRuntime.cjs')
+const {
   normalizeFallbackProviderId,
   buildFallbackAttempt,
   dedupeAttempts,
   createUnavailableModelMemo,
   completeWithFallback,
 } = require('../lib/chatFallbackProvider.cjs')
-const { SCREEN_QUESTION_RULES, AUTO_SPEECH_TRANSCRIPT_RULES, TRANSCRIPT_ERROR_NOTE } = require('../lib/screenQuestionRules.cjs')
+const {
+  SCREEN_QUESTION_RULES,
+  AUTO_SPEECH_TRANSCRIPT_RULES,
+  TRANSCRIPT_ERROR_NOTE,
+  SCREEN_DIRECT_VISION_INSTRUCTION,
+} = require('../lib/screenQuestionRules.cjs')
 const { detectMeetingMode } = require('../lib/meetingModeDetector')
 const { builtinIdForDetectorTemplate, INTERVIEW_MODE_ID } = require('../lib/builtinModes.cjs')
+const { buildAnswerSourceBadges } = require('../lib/answerSources.cjs')
+const { recordAskUsage, getUsageStats, clearUsageStats } = require('../lib/usageStats.cjs')
+const { buildDiagnosticReport } = require('../lib/diagnosticReport.cjs')
+const { askAboutMeeting } = require('../lib/meetingAsk.cjs')
+const {
+  contextSourcesFromRoute,
+  applyFollowUpSourceContinuity,
+} = require('../lib/followUpSourceContinuity.cjs')
 const {
   parseResumeProfileResponse,
   buildResumeParseMessages,
@@ -185,6 +401,7 @@ const {
   MEETING_MODE_ID,
   GENERAL_MODE_ID,
   buildAnswerContext,
+  activeDocument,
   buildDocumentParseMessages,
   parseDocumentResponse,
   normalizeDocument,
@@ -195,12 +412,96 @@ const {
 const { parseTranscriptEchoForDisplay } = require('../lib/transcriptEchoDisplay')
 const localStt = require('../lib/localStt')
 const streamingStt = require('../lib/streamingSttRouter')
+const { createSpeechEdgeTracker } = require('../lib/speechEdge.cjs')
+const { TranscriptionPause, AudioLevelMeter, level: pcmLevel } = require('../lib/transcriptionPause.cjs')
+const { speakerFromCapture } = require('../lib/transcriptSpeaker.cjs')
+const { createSttStallWatchdog } = require('../lib/sttStallWatchdog.cjs')
+const { StreamingReasoningFilter } = require('../lib/reasoningTagFilter.cjs')
+const { createGapSpeakerTracker, canProviderDiarize } = require('../lib/sttDiarization.cjs')
+const gapSpeakerTracker = createGapSpeakerTracker()
+
+/** Dual-channel turn-taking (mic=user, sys=interviewer) — provider-agnostic. */
+const speechEdgeTracker = createSpeechEdgeTracker()
+/** Soft mute: keep STT sockets up while feeding silence. */
+const transcriptionPause = new TranscriptionPause()
+const audioLevelMeter = new AudioLevelMeter((levels) => {
+  try {
+    sendToOverlay('audio-levels', levels)
+  } catch {
+    /* overlay may not be ready */
+  }
+})
+let sttStallRecovering = false
+/** Local STT language from settings (en | hi | en_hi_hinglish). Module level: the stall watchdog and the IPC handlers share it. */
+function getLocalSttLanguage() {
+  const raw = store.get('micListenLanguage')
+  return raw === 'hi' || raw === 'en_hi_hinglish' ? raw : 'en'
+}
+const sttStallWatchdog = createSttStallWatchdog({
+  // Room noise above the speech level is not speech: only count a channel while the app's voice detector says it is.
+  requireVad: true,
+  onStall: async (info) => {
+    console.warn(
+      `[stt-stall] ${info.channel}: ${Math.round(info.speechMs)} ms of speech-level audio, no transcript for ${Math.round(info.quietForMs)} ms (stall #${info.consecutive}) — attempting reconnect`,
+    )
+    try {
+      sendToOverlay('stt-stall', info)
+    } catch {
+      /* ignore */
+    }
+    if (sttStallRecovering) return
+    sttStallRecovering = true
+    try {
+      const sttMode = store.get('sttMode') === 'cloud' ? 'cloud' : 'local'
+      const prov = store.get('sttProvider') || 'groq'
+      if (sttMode !== 'cloud') {
+        localStt.stopListening()
+        await localStt.prepare(getLocalSttLanguage()).catch(() => {})
+        await localStt.startListening(getLocalSttLanguage())
+      } else if (streamingStt.isStreamingProvider(prov)) {
+        streamingStt.stopListening()
+        await streamingStt.startListening(prov)
+      }
+      sendToOverlay('stt-stall-recover', { ok: true, sttMode, provider: prov })
+    } catch (e) {
+      console.warn('[stt-stall] reconnect failed:', e?.message || e)
+      sendToOverlay('stt-stall-recover', { ok: false, error: e?.message || String(e) })
+    } finally {
+      sttStallRecovering = false
+    }
+  },
+})
+
+function noteSpeechEdge(channel, speaking, atMs = Date.now()) {
+  sttStallWatchdog.noteSpeaking(channel, speaking)
+  const edge = speechEdgeTracker.noteSpeaking(channel, speaking, atMs)
+  if (edge) {
+    try {
+      sendToOverlay('speech-edge', edge)
+    } catch {
+      /* ignore */
+    }
+  }
+  return edge
+}
+
+function gateSttPcm(channel, pcm, sampleRate) {
+  const buf = Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm || [])
+  try {
+    audioLevelMeter.note(channel, pcmLevel(buf))
+  } catch {
+    /* ignore */
+  }
+  // Paused audio is silence on purpose, and quiet audio is not a stall: the watchdog only counts speech-level PCM.
+  if (!transcriptionPause.isPaused()) sttStallWatchdog.notePcm(buf, Number(sampleRate) || 48000, channel)
+  return transcriptionPause.gate(buf)
+}
 const debugLog = require('../lib/debugLog')
 const perfMarks = require('../lib/perfMarks')
 const { sessionToMarkdown } = require('../lib/sessionExport')
 const { buildAiResponseLanguageBlock } = require('../lib/aiResponseLanguage.cjs')
 const { generateFollowUpDraft } = require('../lib/followUpDraft')
-const { createSkillsService } = require('../lib/skillsService')
+const { createSkillsService, ensureDefaultSkills } = require('../lib/skillsService')
 const { createPhoneLinkManager } = require('../lib/phoneLinkManager')
 const { createPhoneLinkMicIngest } = require('../lib/phoneLinkMicIngest')
 const { createPhoneMirrorManager } = require('../lib/phoneMirror/phoneMirrorManager')
@@ -255,9 +556,35 @@ function profileContextCacheKey(query, routeDecision) {
 }
 
 const meetingSessions = createMeetingSessionsStore(store)
+
+// Connectors: send ONE saved meeting recap to another tool, only when the user presses Send (lib/connectors).
+// Gmail only ever creates a draft; its Google sign-in is separate from Calendar's (lib/googleGmail.js).
+const { createGoogleGmail, GmailAuthError } = require('../lib/googleGmail')
+const { createConnectorsService, createRulesService } = require('../lib/connectors/index.cjs')
+const googleGmail = createGoogleGmail({
+  storeGet: (k) => store.get(k),
+  storeSet: (k, v) => store.set(k, v),
+  openExternal: (url) => shell.openExternal(url),
+})
+const connectorsService = createConnectorsService({
+  getStore: (k) => store.get(k),
+  setStore: (k, v) => store.set(k, v),
+  googleGmail: googleGmail.bridge,
+})
+// Automatic sending: only rules the user created ever fire, only for a freshly saved recap (see runConnectorAutoSend).
+const connectorRules = createRulesService({
+  getStore: (k) => store.get(k),
+  setStore: (k, v) => store.set(k, v),
+  connectors: connectorsService,
+})
 const skillsService = createSkillsService({
   skillsRoot: path.join(app.getPath('userData'), 'skills'),
 })
+try {
+  ensureDefaultSkills(skillsService)
+} catch (e) {
+  console.warn('[skills] default install skipped:', e?.message || e)
+}
 const phoneLinkMic = createPhoneLinkMicIngest({
   storeGet: (k) => store.get(k),
   onTranscript: (text) => {
@@ -350,7 +677,17 @@ function getBrandLogoSrc(kind = 'app') {
 /** Window / dock / tray logo — custom brand logo when set, else bundled icon. */
 function getWindowIcon() {
   const custom = branding.getBrandLogoSrcPath(app.getPath('userData'), 'app')
-  return custom || APP_ICON
+  if (custom) return custom
+  // Windows taskbar needs .ico; PNG often leaves Electron’s blank default icon in dev.
+  if (process.platform === 'win32') {
+    const ico = path.join(__dirname, '..', 'build', 'app.ico')
+    if (fs.existsSync(ico)) return ico
+    if (app.isPackaged) {
+      const packed = path.join(process.resourcesPath, 'app.ico')
+      if (fs.existsSync(packed)) return packed
+    }
+  }
+  return APP_ICON
 }
 
 let brandDataUrlCache = {}
@@ -476,30 +813,38 @@ function applyRuntimeBranding() {
       setupApplicationMenu()
     } catch (_) {}
   }
-  // Refresh taskbar / window icons on every open window (Windows + Linux).
-  // Decoding the logo is the expensive part, so skip it when there is no window to apply it to
-  // (the first startup call runs before any window exists).
-  try {
-    const openWindows = BrowserWindow.getAllWindows().filter((w) => w && !w.isDestroyed())
-    const iconPath = openWindows.length ? getWindowIcon() : null
-    if (iconPath) {
-      const iconImg = nativeImage.createFromPath(iconPath)
-      if (!iconImg.isEmpty()) {
-        for (const w of openWindows) {
-          if (w.isDestroyed()) continue
-          try {
-            w.setIcon(iconImg)
-          } catch (_) {}
+  // Refresh taskbar / window icons — but never clobber an active Process Disguise
+  // (evidence applies fake icons via setIcon; branding must not wipe them).
+  const disguiseMode = normalizeDisguiseMode(store.get('processDisguiseMode'))
+  if (disguiseMode !== 'off') {
+    try {
+      syncProcessDisguise(disguiseMode)
+    } catch (_) {}
+  } else {
+    try {
+      const openWindows = BrowserWindow.getAllWindows().filter((w) => w && !w.isDestroyed())
+      const iconPath = openWindows.length ? getWindowIcon() : null
+      if (iconPath) {
+        const iconImg = nativeImage.createFromPath(iconPath)
+        if (!iconImg.isEmpty()) {
+          for (const w of openWindows) {
+            if (w.isDestroyed()) continue
+            try {
+              w.setIcon(iconImg)
+            } catch (_) {}
+          }
         }
       }
+    } catch (_) {}
+    if (tray) {
+      try {
+        tray.setImage(createTrayIcon(sessionActive))
+      } catch (_) {}
     }
-  } catch (_) {}
+  }
   if (tray) {
     try {
       tray.setToolTip(`${name} — tray: Open / Hide, Quit to fully exit`)
-    } catch (_) {}
-    try {
-      tray.setImage(createTrayIcon(sessionActive))
     } catch (_) {}
   }
 }
@@ -523,10 +868,81 @@ let overlayWindow = null
 let settingsWindow = null
 let tray = null
 let sessionActive = false
+/** Bumps on each Listen session so Auto Answer can drop stale in-flight judges. */
+let sessionGeneration = 0
 
 function isSessionActive() {
   return sessionActive === true
 }
+
+const simpleAutoAnswer = createSimpleAutoAnswerRuntime({
+  isEnabled: () => store.get('assistAutoTrigger') === true,
+  isMeetingActive: () => sessionActive === true,
+  meetingGeneration: () => sessionGeneration,
+  engineAccepting: () => !llmResponseInFlight,
+  answerStreamActive: () => llmResponseInFlight === true,
+  recentTurns: () => {
+    try {
+      const segs = typeof sessionMemory.getTranscriptSegments === 'function'
+        ? sessionMemory.getTranscriptSegments(24)
+        : []
+      return segs.map((segment) => {
+        const line = String(segment?.text || '').trim()
+        const me = /^(?:\[ME\]|Me|You):\s*/i.test(line)
+        const body = line.replace(
+          /^(?:\[ME\]|Me|You|\[INTERVIEWER\]|Participant|Interviewer|Other|Speaker \d+):\s*/i,
+          '',
+        )
+        return { role: me ? 'user' : 'interviewer', text: body || line, at: segment?.at }
+      })
+    } catch {
+      return []
+    }
+  },
+  dispatchToOverlay: (question, meta = {}) => {
+    sendToOverlay('auto-answer-dispatch', {
+      question: String(question || '').trim(),
+      reuseSpeculative: !!meta.reuseSpeculative,
+      at: Date.now(),
+    })
+  },
+  judgeCandidate: async (req, signal) => {
+    if (normalizeDetectionEngine(store.get('questionDetectionEngine')) === 'rules') {
+      return null
+    }
+    const candidate = String(req?.candidateText || '').trim()
+    if (!candidate) return null
+    if (signal?.aborted) return null
+    const res = await handleDetectQuestion({
+      transcript: candidate,
+      answeredQuestions: req?.lastAnsweredText ? [String(req.lastAnsweredText)] : [],
+      sensitivity: store.get('questionDetection'),
+      silenceMs: 900,
+    })
+    if (signal?.aborted) return null
+    return detectVerdictToJudgeJson(res, candidate)
+  },
+  modeName: () => {
+    try {
+      const prompts = normalizePromptsList(store.get('contextPrompts') || [])
+      const active = getActivePrompt(prompts, store.get('activeContextPromptId') || null)
+      return String(active?.name || '') || null
+    } catch {
+      return null
+    }
+  },
+  userName: () => {
+    try {
+      const profile = normalizeResumeProfile(store.get('resumeProfile'))
+      return String(profile?.fullName || profile?.name || '').trim() || null
+    } catch {
+      return null
+    }
+  },
+  log: (line) => {
+    if (store.get('verboseDebugLogging') === true) console.log(line)
+  },
+})
 let overlayVisible = true
 /** Last applied capture mode — avoids spamming setIgnoreMouseEvents every tick. */
 let overlayMouseCaptureApplied = null
@@ -539,16 +955,21 @@ let overlayCaptureResumeTimer = null
 /** User is dragging a resize handle — skip per-frame hit-region sync and will-resize churn. */
 let overlayLiveResizing = false
 let savedOpacity = DEFAULT_OVERLAY_OPACITY
-/** Last protection value pushed to the overlay HWND — Natively dedupes to avoid DWM churn/blinks. */
+/**
+ * The overlay is three windows: this one (`overlayWindow`) is the answer panel's "body"; the notch and the width button
+ * are `overlayAux` (lib/overlayAux.cjs). The body window is always as wide as the panel can get (the "envelope"), and
+ * the panel animates between its two widths inside it, so a width change never resizes a window.
+ * `overlayRestWidth` is the panel's resting width; `overlayBounds` in the store is the PANEL's rectangle.
+ */
+let overlayAux = null
+let overlayRestWidth = 480
+/** Last protection value pushed to the overlay HWND — dedupe to avoid DWM churn/blinks. */
 let overlayContentProtectionApplied = null
-/** Pending win32 stealth fade-in after protection arms (Natively Opacity Shield). */
+/** Pending win32 stealth fade-in after protection arms. */
 let overlayOpacityShieldTimer = null
 const STEALTH_OPACITY_SHIELD_MS = 60
 let lastResponse = ''
 let llmResponseInFlight = false
-let currentAbortController = null
-/** Screenshot captured at Ctrl+Enter hotkey instant — used by the next handleAskAI call. */
-let pendingAskVisionB64 = null
 let consentWindow = null
 let onboardingWindow = null
 /** Branded quit confirm — replaces native MessageBox. */
@@ -573,7 +994,7 @@ const BACKGROUND_FULL_SCAN_EVERY = 12
 let backgroundProcessRefreshTick = 0
 /** Avoid restarting the refresh interval on every applyTaskbarVisibility call. */
 let backgroundProcessPolicyActive = false
-/** Routes streaming AI events to overlay or global chat. */
+/** Routes streaming AI events to overlay or global chat for the in-flight ask. */
 let aiEventTarget = 'overlay'
 /** Once shown or dismissed, same `eventId` is not shown again for this app launch. */
 const meetingToastSuppressedEventIds = new Set()
@@ -704,17 +1125,42 @@ function getOverlayDisplayBounds() {
   return getDisplayBoundsNear(p.x, p.y)
 }
 
+/** Is the answer panel showing? Folded, the body window stays alive (the renderer runs STT and capture) but is invisible. */
+function isOverlayBodyOpen() {
+  return !!(overlayAux && overlayAux.getUiState().bodyOpen)
+}
+
+/** What the body window's opacity should be: the user's setting while it shows, 0 while hidden or folded. */
+function overlayBodyOpacity() {
+  return overlayVisible && isOverlayBodyOpen() ? savedOpacity : 0
+}
+
+/** The panel's rectangle (what the user sees and what is saved): the body window minus its empty envelope sides. */
+function getOverlayPanelBounds() {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return store.get('overlayBounds')
+  return overlayGeometry.panelRectFromWindow(overlayWindow.getBounds(), overlayRestWidth)
+}
+
 /**
- * Remember where the overlay is, and ONLY where. The live window is often the collapsed notch (about 43px tall):
- * saving its width/height as well turned the user's chosen panel size into 43px, which Settings then displayed
- * and the next launch lost. The size is saved by resize-end and by Settings' Apply, never here.
+ * Remember where the overlay is, and ONLY where. The size is saved by resize-end and by Settings' Apply, never here:
+ * saving a transient size turned the user's chosen panel size into a tiny one that Settings then displayed.
  */
 function saveOverlayPosition() {
   if (!overlayWindow || overlayWindow.isDestroyed()) return
-  const { x, y } = overlayWindow.getBounds()
+  const { x, y } = getOverlayPanelBounds()
   const prev = store.get('overlayBounds') || {}
   if (prev.x === x && prev.y === y) return
   store.set('overlayBounds', { ...prev, x, y })
+}
+
+/** Place the body window (and with it the notch and the width button) so the panel is at `panel`. */
+function placeOverlayPanel(panel) {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return
+  const rect = overlayGeometry.windowRectFromPanel({ ...panel, width: overlayRestWidth })
+  overlayWindow.setBounds(rect)
+  setOverlayNominalSize(rect.width, rect.height)
+  syncOverlayAnchorFromBounds(overlayWindow.getBounds())
+  overlayAux?.bodyMoved()
 }
 
 /** Clamp the overlay back onto a display when it was unplugged or rescaled. */
@@ -722,26 +1168,36 @@ function reseatOverlayIfOffscreen() {
   if (!overlayWindow || overlayWindow.isDestroyed()) return
   try {
     const b = overlayWindow.getBounds()
+    const panel = overlayGeometry.panelRectFromWindow(b, overlayRestWidth)
     const wa = screen.getDisplayMatching(b).workArea
-    const maxX = wa.x + wa.width - Math.min(b.width, wa.width)
-    const maxY = wa.y + wa.height - Math.min(b.height, wa.height)
-    const nx = Math.max(wa.x, Math.min(maxX, b.x))
-    const ny = Math.max(wa.y, Math.min(maxY, b.y))
-    if (nx !== b.x || ny !== b.y) {
-      overlayWindow.setPosition(nx, ny)
+    const next = overlayGeometry.clampPanelToWorkArea(panel, wa)
+    if (next.x !== panel.x || next.y !== panel.y) {
+      placeOverlayPanel(next)
       saveOverlayPosition()
     }
   } catch (_) {}
 }
 
+/**
+ * `overlayBounds` used to be the old notch+panel window. It is the panel's rectangle now, so an old saved top is moved
+ * down by the notch's row once. Runs before anything reads the bounds.
+ */
+function migrateOverlayBoundsModel() {
+  if ((store.get('overlayBoundsModel') || 1) >= 2) return
+  const prev = store.get('overlayBounds') || {}
+  store.set('overlayBounds', overlayGeometry.migrateLegacyOverlayBounds(prev))
+  store.set('overlayBoundsModel', 2)
+}
+
 /** Top-right of work area when x/y missing or window would be off-screen */
 function seedOverlayPositionIfNeeded() {
+  migrateOverlayBoundsModel()
   const display = getDisplayBounds()
   const prev = store.get('overlayBounds') || {}
   const w = Math.min(860, Math.max(280, prev.width || 400))
   const h = Math.min(940, Math.max(180, prev.height || 540))
   const defX = display.x + display.width - w - 40
-  const defY = display.y + 80
+  const defY = display.y + 80 + overlayGeometry.GROUP_TOP
   const hasXY = typeof prev.x === 'number' && !Number.isNaN(prev.x) && typeof prev.y === 'number' && !Number.isNaN(prev.y)
   let x = hasXY ? prev.x : defX
   let y = hasXY ? prev.y : defY
@@ -761,6 +1217,16 @@ let overlayMinimumSize = null
 let overlayAnchorTopY = null
 let overlayAnchorCenterX = null
 
+/**
+ * The body window's size as WE last set it. getBounds() cannot be compared with a requested size: at 125 % / 150 %
+ * display scale Windows hands back sizes up to 2-3 DIP larger, differing from move to move. Comparing against a read
+ * back size made height-only requests look like changes, and the resulting re-placement fought the group drag.
+ */
+let overlayNominalSize = null
+function setOverlayNominalSize(width, height) {
+  overlayNominalSize = { width: Math.round(width), height: Math.round(height) }
+}
+
 function syncOverlayAnchorFromBounds(bounds) {
   if (!bounds || bounds.width == null || bounds.x == null || bounds.y == null) return
   overlayAnchorCenterX = bounds.x + bounds.width / 2
@@ -776,20 +1242,26 @@ function applyOverlayMinimumSize(minW, minH) {
 
 function createOverlayWindow() {
   if (overlayWindow) return overlayWindow
+  migrateOverlayBoundsModel()
   const savedBounds = store.get('overlayBounds') || {}
   const display = getDisplayBounds()
-  const w = savedBounds.width || 400
-  // A saved height at or under the collapsed notch (~43px) is a leftover of the old nudge bug: use the default.
+  const restW = Math.min(overlayGeometry.MAX_OVERLAY_WIDTH, Math.max(overlayGeometry.MIN_OVERLAY_WIDTH, Math.round(savedBounds.width || 400)))
+  overlayRestWidth = restW
+  // A saved height at or under the old collapsed notch (~43px) is a leftover of the old nudge bug: use the default.
   const h = savedBounds.height > 48 ? savedBounds.height : 540
   if (savedBounds.height != null && !(savedBounds.height > 48)) {
     store.set('overlayBounds', { ...savedBounds, height: h })
   }
-  const maxX = Math.max(display.x, display.x + display.width - Math.min(w, display.width))
-  const maxY = Math.max(display.y, display.y + display.height - Math.min(h, display.height))
-  let x = typeof savedBounds.x === 'number' ? savedBounds.x : display.x + display.width - w - 40
-  let y = typeof savedBounds.y === 'number' ? savedBounds.y : display.y + Math.floor((display.height - h) / 2)
-  if (x < display.x || x > maxX) x = maxX
-  if (y < display.y || y > maxY) y = maxY
+  const panel = overlayGeometry.clampPanelToWorkArea(
+    {
+      x: typeof savedBounds.x === 'number' ? savedBounds.x : display.x + display.width - restW - 40,
+      y: typeof savedBounds.y === 'number' ? savedBounds.y : display.y + Math.floor((display.height - h) / 2),
+      width: restW,
+      height: h,
+    },
+    display,
+  )
+  const { x, y, width: w } = overlayGeometry.windowRectFromPanel(panel)
   savedOpacity = clampOverlayOpacity(store.get('overlayOpacity'))
 
   const owner = getBackgroundOwnerParent()
@@ -812,6 +1284,7 @@ function createOverlayWindow() {
   try {
     overlayWindow = new BrowserWindow(process.platform === 'darwin' ? { ...winOpts, type: 'toolbar' } : winOpts)
     syncOverlayAnchorFromBounds({ x, y, width: w, height: h })
+    setOverlayNominalSize(w, h)
   } catch (e) {
     console.error('createOverlayWindow failed:', e)
     try {
@@ -828,6 +1301,7 @@ function createOverlayWindow() {
   overlayWindow.loadFile(useBuilt
     ? path.join(__dirname, '..', 'out', 'overlay', 'index.html')
     : path.join(__dirname, '..', 'renderer', 'overlay', 'index.html'))
+  createOverlayAuxWindows()
 
   overlayWindow.once('ready-to-show', () => {
     applyTaskbarVisibility()
@@ -852,6 +1326,7 @@ function createOverlayWindow() {
   overlayWindow.on('moved', () => {
     if (!overlayWindow || overlayWindow.isDestroyed()) return
     syncOverlayAnchorFromBounds(overlayWindow.getBounds())
+    overlayAux?.bodyMoved()
     saveOverlayPosition() // a dragged overlay used to come back to its old spot after a restart
     resumeOverlayCaptureAfterInteraction()
     requestOverlayHitRegionSync()
@@ -871,6 +1346,9 @@ function createOverlayWindow() {
   })
   overlayWindow.webContents.on('dom-ready', () => applyContentProtectionAllWindows())
   overlayWindow.webContents.on('did-finish-load', () => {
+    try {
+      syncProcessDisguise(store.get('processDisguiseMode'))
+    } catch (_) {}
     applyContentProtectionAllWindows()
     syncOverlayMouseCapture()
     syncOverlayVisibilityToRenderer()
@@ -896,6 +1374,10 @@ function createOverlayWindow() {
   overlayWindow.on('closed', () => {
     clearOverlayOpacityShield()
     overlayContentProtectionApplied = null
+    try {
+      overlayAux?.destroy()
+    } catch (_) {}
+    overlayAux = null
     overlayWindow = null
     overlayMinimumSize = null
     overlayMouseCaptureApplied = null
@@ -905,9 +1387,68 @@ function createOverlayWindow() {
   return overlayWindow
 }
 
+/**
+ * The notch and the width button: two small windows beside the body window (lib/overlayAux.cjs). Every window the app
+ * can show must be reachable by the stealth, background-process and shutdown loops, so these are listed in
+ * getStealthManagedWindows / getBackgroundManagedWindows below via `overlayAux.windows()`.
+ */
+function createOverlayAuxWindows() {
+  if (!overlayAux) {
+    overlayAux = createOverlayAux({
+      BrowserWindow,
+      getBody: () => overlayWindow,
+      isOverlayVisible: () => overlayVisible,
+      getOpacity: () => savedOpacity,
+      isStealth: () => isStealthModeEnabled(),
+      getRestWidth: () => overlayRestWidth,
+      webPreferences: { preload: preloadPath },
+      windowOptions: () => (getWindowIcon() ? { icon: getWindowIcon() } : {}),
+      loadPage: (win, role) =>
+        win.loadFile(
+          useBuilt
+            ? path.join(__dirname, '..', 'out', 'overlay-aux', 'index.html')
+            : path.join(__dirname, '..', 'renderer', 'overlay-aux', 'index.html'),
+          { query: { role } },
+        ),
+      prepareWindow: (win) => {
+        // Not hardenWindow(): its right-click Paste menu has no business on a button strip.
+        attachDisguiseTitleGuard(win)
+        win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        win.webContents.on('will-navigate', (event, url) => {
+          try {
+            if (url !== win.webContents.getURL()) event.preventDefault()
+          } catch (_) {}
+        })
+        win.webContents.on('context-menu', (event) => event.preventDefault())
+        win.webContents.on('dom-ready', () => applyContentProtectionAllWindows())
+        win.on('show', () => setImmediate(applyTaskbarVisibility))
+        applyBackgroundWindowStyles(win)
+      },
+    })
+  }
+  overlayAux.create()
+  return overlayAux
+}
+
 /** Stealth Mode ON → setContentProtection(true). On Windows this maps to WDA_EXCLUDEFROMCAPTURE. */
 function isStealthModeEnabled() {
   return store.get('stealth_mode') === true
+}
+
+/** Native OS toasts are capturable — skip them while Hide from screen capture is on. */
+function showDesktopNotification(opts) {
+  if (isStealthModeEnabled()) {
+    console.log('[notify] skipped while stealth is on:', opts?.title || '', opts?.body || '')
+    return null
+  }
+  try {
+    const n = new Notification(opts)
+    n.show()
+    return n
+  } catch (e) {
+    console.warn('[notify] failed:', e?.message || e)
+    return null
+  }
 }
 
 /**
@@ -926,12 +1467,13 @@ function clearOverlayOpacityShield() {
 
 function applyOverlayContentProtection(force = false) {
   if (!overlayWindow || overlayWindow.isDestroyed()) return
+  overlayAux?.applyContentProtection(force)
   const stealth = isStealthModeEnabled()
   if (!force && overlayContentProtectionApplied === stealth) return
   overlayContentProtectionApplied = stealth
   try {
     if (stealth && overlayVisible && overlayWindow.isVisible()) {
-      overlayWindow.setOpacity(savedOpacity)
+      overlayWindow.setOpacity(overlayBodyOpacity())
     }
     overlayWindow.setContentProtection(stealth)
   } catch (_) {}
@@ -954,7 +1496,7 @@ function reassertStealthCaptureExclusionAfterWin32() {
 }
 
 /**
- * Natively Opacity Shield (win32 + stealth): present at opacity 0, arm protection, then fade in.
+ * Stealth opacity shield (win32 + stealth): present at opacity 0, arm protection, then fade in.
  * Prevents millisecond frame leaks into Google Meet / DXGI capture during show/restore.
  */
 function presentOverlayWindow({ inactive = false } = {}) {
@@ -962,7 +1504,7 @@ function presentOverlayWindow({ inactive = false } = {}) {
   clearOverlayOpacityShield()
 
   const stealth = isStealthModeEnabled()
-  const targetOpacity = overlayVisible ? savedOpacity : 0
+  const targetOpacity = overlayBodyOpacity()
 
   if (process.platform === 'win32' && stealth && overlayVisible) {
     overlayWindow.setOpacity(0)
@@ -979,10 +1521,13 @@ function presentOverlayWindow({ inactive = false } = {}) {
       overlayWindow.setContentProtection(true)
       overlayContentProtectionApplied = true
     } catch (_) {}
+    // The notch and the width button ride the same shield: protection armed, opacity 0, until it is released.
+    overlayAux?.sync({ shielded: true })
     overlayOpacityShieldTimer = setTimeout(() => {
       overlayOpacityShieldTimer = null
       if (!overlayWindow || overlayWindow.isDestroyed() || !overlayVisible) return
-      overlayWindow.setOpacity(savedOpacity)
+      overlayWindow.setOpacity(overlayBodyOpacity())
+      overlayAux?.sync()
       try {
         overlayWindow.setAlwaysOnTop(true, 'screen-saver')
         overlayWindow.setVisibleOnAllWorkspaces(true)
@@ -1010,6 +1555,7 @@ function presentOverlayWindow({ inactive = false } = {}) {
   setImmediate(applyTaskbarVisibility)
   overlayWindow.setOpacity(targetOpacity)
   applyOverlayContentProtection()
+  overlayAux?.sync()
   if (!inactive && overlayVisible) {
     focusAppWindowForInput(overlayWindow)
   }
@@ -1018,7 +1564,7 @@ function presentOverlayWindow({ inactive = false } = {}) {
   syncOverlayScopedHotkeys()
 }
 
-/** Hide overlay from compositor before a screenshot — Natively hideMainWindow pattern. */
+/** Hide overlay from compositor before a screenshot. */
 function hideOverlayForCapture() {
   if (!overlayWindow || overlayWindow.isDestroyed()) return
   clearOverlayOpacityShield()
@@ -1028,21 +1574,25 @@ function hideOverlayForCapture() {
   if (overlayWindow.isVisible()) {
     overlayWindow.hide()
   }
+  overlayAux?.hideForCapture()
 }
 
 function syncOverlayVisibilityToRenderer() {
   sendToOverlay('overlay-visibility', overlayVisible)
 }
 
-/** Windows that must follow Stealth (content protection). Never include meeting toast or future summary window. */
+/** Windows that must follow "Hide from screen capture" (content protection): every window the app can show. */
 function getStealthManagedWindows() {
   return [
     overlayWindow,
+    ...(overlayAux ? overlayAux.windows() : []),
     settingsWindow,
     consentWindow,
     onboardingWindow,
     globalChatWindow,
     quitConfirmWindow,
+    launcherWindow,
+    meetingToastWindow,
   ].filter((w) => w && !w.isDestroyed())
 }
 
@@ -1053,6 +1603,7 @@ function getStealthManagedWindows() {
  */
 function hardenWindow(win) {
   if (!win || win.isDestroyed()) return
+  attachDisguiseTitleGuard(win)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(String(url || ''))) shell.openExternal(url).catch(() => {})
     return { action: 'deny' }
@@ -1086,6 +1637,15 @@ function hardenWindow(win) {
       Menu.buildFromTemplate(template).popup({ window: win })
     } catch (_) {}
   })
+  // A window can be maximized without its own button (double-click on the title strip, Win+Up, snap). Tell its page,
+  // so the Maximize / Restore icon always shows the real state (renderer/shared/windowMaximize.js).
+  const tellMaximized = (maximized) => {
+    try {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('window:maximize-changed', maximized)
+    } catch (_) {}
+  }
+  win.on('maximize', () => tellMaximized(true))
+  win.on('unmaximize', () => tellMaximized(false))
 }
 
 function applyContentProtectionAllWindows() {
@@ -1106,6 +1666,10 @@ function setStealthProtectionMode(enabled) {
   store.set('stealth_mode', value)
   clearOverlayOpacityShield()
   overlayContentProtectionApplied = null
+  // Undetectable + disguise interact (title guard only holds while stealth or disguise is on).
+  try {
+    syncProcessDisguise(store.get('processDisguiseMode'))
+  } catch (_) {}
 
   if (
     value &&
@@ -1211,6 +1775,9 @@ function showMeetingToastFromMain(payload) {
   })
   meetingToastWindow.setMenuBarVisibility(false)
   hardenWindow(meetingToastWindow)
+  try {
+    meetingToastWindow.setContentProtection(isStealthModeEnabled())
+  } catch (_) {}
   applyBackgroundWindowStyles(meetingToastWindow)
   try {
     meetingToastWindow.setAlwaysOnTop(true, 'screen-saver')
@@ -1249,10 +1816,10 @@ function showMeetingToastFromMain(payload) {
     } catch (_) {}
     if (visible) return
     try {
-      new Notification({
+      showDesktopNotification({
         title: getBrandName(),
         body: headline.slice(0, 80),
-      }).show()
+      })
     } catch (e) {
       console.warn('[meeting-toast] native fallback failed:', e?.message || e)
     }
@@ -1380,9 +1947,7 @@ async function runCalendarReminderTick() {
         ? `Meeting starts in ${reminderMinutes} min`
         : 'Meeting is starting now'
       const body = `${String(m.title || 'Upcoming meeting').slice(0, 120)}`
-      try {
-        new Notification({ title: getBrandName(), body: `${title}: ${body}` }).show()
-      } catch (_) {}
+      showDesktopNotification({ title: getBrandName(), body: `${title}: ${body}` })
     }
   } catch (e) {
     console.warn('[calendar-reminder] tick error:', e?.message || e)
@@ -1399,7 +1964,7 @@ function startCalendarReminderPoll() {
   }, CALENDAR_REMINDER_POLL_MS)
 }
 
-/** Compositor settle after hide — Natively v2.0.9: 80ms darwin, 40ms win32 (was 150ms). */
+/** Compositor settle after hide — 80ms darwin, 40ms win32 (was 150ms). */
 const CAPTURE_COMPOSITOR_MS = process.platform === 'darwin' ? 80 : 40
 
 /**
@@ -1415,7 +1980,7 @@ async function withOverlayExcludedFromScreenCapture(fn) {
 
   const stealthOn = isStealthModeEnabled()
   if (stealthOn) {
-    applyOverlayContentProtection(true)
+    applyOverlayContentProtection(true) // also re-asserts the notch and the width button
     return fn()
   }
 
@@ -1427,6 +1992,7 @@ async function withOverlayExcludedFromScreenCapture(fn) {
       overlayContentProtectionApplied = true
       armedTempProtection = true
     } catch (_) {}
+    overlayAux?.setCaptureProtection(true) // the notch and the width button must not land in the snap either
     await new Promise((resolve) => setTimeout(resolve, CAPTURE_COMPOSITOR_MS))
     return await fn()
   } finally {
@@ -1441,7 +2007,167 @@ async function withOverlayExcludedFromScreenCapture(fn) {
         applyOverlayContentProtection(true)
       }
     }
+    overlayAux?.setCaptureProtection(false)
   }
+}
+
+/**
+ * Natively hideWindowsForScreenshot: every capture (Ctrl+H, Ctrl+Shift+H, Ctrl+Shift+Enter) first hides the windows that
+ * are not the overlay (settings, launcher, global chat), so none of them land in the picture, and brings them back
+ * afterwards WITHOUT taking focus (the interview tab keeps it). Returns the function that restores them.
+ */
+function hideSideWindowsForCapture() {
+  const sideWindows = [settingsWindow, launcherWindow, globalChatWindow].filter(
+    (win) => win && !win.isDestroyed() && win.isVisible(),
+  )
+  for (const win of sideWindows) {
+    try {
+      win.hide()
+    } catch (_) {}
+  }
+  return () => {
+    for (const win of sideWindows) {
+      try {
+        if (!win.isDestroyed()) win.showInactive()
+      } catch (_) {}
+    }
+  }
+}
+
+/**
+ * One capture at a time (Natively screenshotCaptureInProgress), shared by all three capture shortcuts: a second press,
+ * or a key-repeat, while a capture is in flight is ignored instead of racing the first one. Resolves `{ busy: true }`
+ * when ignored.
+ */
+let captureSessionBusy = false
+async function withCaptureSession(fn) {
+  if (captureSessionBusy) return { busy: true }
+  captureSessionBusy = true
+  const restoreSideWindows = hideSideWindowsForCapture()
+  try {
+    return { busy: false, value: await fn() }
+  } finally {
+    restoreSideWindows()
+    captureSessionBusy = false
+  }
+}
+
+/** Ctrl+H: full screen into the queue (overlay excluded from the picture by capture protection, no blink). */
+async function captureFullScreenToQueue() {
+  const session = await withCaptureSession(async () => {
+    sendScreenshotCapturePhase('capturing')
+    try {
+      let filePath
+      await withOverlayExcludedFromScreenCapture(async () => {
+        filePath = await screenshotQueue.takeScreenshot()
+      })
+      return filePath
+    } finally {
+      sendScreenshotCapturePhase('idle')
+    }
+  })
+  return session.busy ? null : session.value
+}
+
+/**
+ * Region-select workflow (Natively-style): hide the overlay so the desktop is unobstructed,
+ * run the cropper + selective snap, then restore overlay visibility for an active session.
+ */
+async function withOverlayVanishedForCrop(fn) {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return fn()
+
+  const wasWindowVisible = overlayWindow.isVisible()
+  // Natively hides settings / model picker / notes / main for the selection too, so none of them land in the crop.
+  const restoreSideWindows = hideSideWindowsForCapture()
+
+  try {
+    // Hide the window only. Do not flip overlayVisible — that blanks the React tree and
+    // the attachment row comes back late (or looks like the overlay closed).
+    hideOverlayForCapture()
+    await new Promise((resolve) => setTimeout(resolve, CAPTURE_COMPOSITOR_MS))
+    return await fn()
+  } finally {
+    restoreSideWindows()
+    if (!overlayWindow || overlayWindow.isDestroyed()) return
+    if (wasWindowVisible && overlayVisible) {
+      presentOverlayWindow({ inactive: false })
+    }
+  }
+}
+
+function sendScreenshotCapturePhase(phase) {
+  sendToOverlay('screenshot:capture-phase', { phase: phase || 'idle' })
+}
+
+/** Drag-select an area, capture it, and enqueue (overlay hidden during selection). */
+async function captureSelectiveRegionToQueue() {
+  // Set before the first await. A key-repeat otherwise starts a second hide and then throws.
+  // Shares the one-capture-at-a-time flag with Ctrl+H and Ctrl+Shift+Enter.
+  if (captureSessionBusy || cropperWindowHelper.isWaiting()) return null
+  captureSessionBusy = true
+  let filePath
+  try {
+    sendScreenshotCapturePhase('selecting')
+    await withOverlayVanishedForCrop(async () => {
+      // Selector first. A DXGI grab that finishes before the dim layer is up is reused (instant crop).
+      // A grab that overlaps the selector is discarded — the cropper is already hidden by then, so one
+      // clean grab after the drag still excludes both the overlay and the selection shade.
+      // The selector is always excluded from capture (screen share, recording), stealth or not.
+      cropperWindowHelper.setContentProtection(true)
+      let cleanFrames = null
+      const grabPromise = screenshotQueue.grabScreenFrames()
+        .then((frames) => {
+          if (!cropperWindowHelper.isRevealed()) cleanFrames = frames
+          return frames
+        })
+        .catch((e) => {
+          console.warn('[captureSelectiveScreenshot] pre-grab failed:', e?.message || e)
+          return null
+        })
+      const area = await cropperWindowHelper.showCropper()
+      if (!area) throw new Error('Selection cancelled')
+      let frames = cleanFrames
+      if (!frames) {
+        await grabPromise
+        frames = cleanFrames
+      }
+      if (!frames) {
+        try {
+          frames = await screenshotQueue.grabScreenFrames()
+        } catch (e) {
+          console.warn('[captureSelectiveScreenshot] post-grab failed:', e?.message || e)
+        }
+      }
+      sendScreenshotCapturePhase('capturing')
+      if (area.fullScreen === true) {
+        filePath = await screenshotQueue.takeScreenshot({ frames })
+      } else {
+        filePath = await screenshotQueue.takeSelectiveScreenshot(area, { frames })
+      }
+    })
+    return filePath
+  } finally {
+    captureSessionBusy = false
+    sendScreenshotCapturePhase('idle')
+  }
+}
+
+/** Notify overlay: chip + thumbnail strip (screen + extra queues, Natively-style). */
+async function emitScreenshotQueuedToOverlay(filePath, { selective = false, source } = {}) {
+  const { screen, extra, queuePreviews } = await screenshotQueue.buildQueuePreviewsForOverlay()
+  const resolvedSource =
+    source || (filePath ? screenshotQueue.pathSource(filePath) : 'screen')
+  const preview = filePath ? await screenshotQueue.getBase64Preview(filePath) : ''
+  sendToOverlay('screenshot:queued', {
+    preview,
+    queueSize: screenshotQueue.getQueue().length,
+    extraQueueSize: screenshotQueue.getExtraQueue().length,
+    selective,
+    source: resolvedSource,
+    queuePreviews,
+    screenQueuePreviews: screen,
+    extraQueuePreviews: extra,
+  })
 }
 
 /**
@@ -1483,6 +2209,7 @@ function hideOverlay() {
   if (tray?.updateTrayMenu) tray.updateTrayMenu()
   if (overlayWindow && !overlayWindow.isDestroyed()) {
     overlayWindow.setOpacity(0)
+    overlayAux?.sync()
     syncOverlayVisibilityToRenderer()
     syncOverlayMouseCapture()
     setImmediate(() => {
@@ -1506,14 +2233,16 @@ function clearOverlayHitRegions() {
 }
 
 function normalizeOverlayResize(w, h) {
-  const safeW = Math.max(280, Math.min(860, Math.round(w)))
-  const collapsed = h <= 44
-  const safeH = collapsed
-    ? Math.max(43, Math.min(940, Math.round(h)))
-    : Math.max(180, Math.min(940, Math.round(h)))
-  return { safeW, safeH, collapsed }
+  const safeW = Math.max(overlayGeometry.MIN_OVERLAY_WIDTH, Math.min(overlayGeometry.MAX_OVERLAY_WIDTH, Math.round(w)))
+  const safeH = Math.max(180, Math.min(940, Math.round(h)))
+  return { safeW, safeH }
 }
 
+/**
+ * Resize the answer panel. `w` is the panel's RESTING width (what is saved, what Settings shows); the body window is
+ * always the envelope for it (lib/overlayGeometry.cjs), so a plain width change of the panel never reaches here: the
+ * renderer animates it inside the window. `xOpt`, when given, is where the panel's left edge should be.
+ */
 function applyOverlayResize(w, h, xOpt) {
   if (!overlayWindow || overlayWindow.isDestroyed()) return false
   const { safeW, safeH: requestedH } = normalizeOverlayResize(w, h)
@@ -1522,37 +2251,42 @@ function applyOverlayResize(w, h, xOpt) {
     syncOverlayAnchorFromBounds(b)
   }
   const useX = typeof xOpt === 'number' && !Number.isNaN(xOpt)
-  const widthChanged = Math.abs(b.width - safeW) > 1
+  const envelope = overlayGeometry.envelopeWidth(safeW)
+  // `b` comes from getBounds(), which is rounded to physical pixels: allow for it, or a height-only request from the
+  // panel looks like a width change and puts the whole group back at the (possibly stale) anchor.
+  const widthChanged = safeW !== overlayRestWidth || (overlayNominalSize ? overlayNominalSize.width !== envelope : Math.abs(b.width - envelope) > overlayGeometry.RECT_ROUNDING_SLACK_PX)
 
   if (widthChanged) {
-    // Only reached from an explicit user action — dragging a side/corner resize
-    // handle, or applying a saved width from Settings — so repositioning here is
-    // an expected, deliberate side effect, not the overlay moving on its own.
-    const targetX = useX ? Math.round(xOpt) : Math.round(overlayAnchorCenterX - safeW / 2)
+    // Only reached from an explicit user action — dragging a side/corner resize handle, or applying a saved width
+    // from Settings — so repositioning here is an expected, deliberate side effect, not the overlay moving on its own.
+    const inset = (envelope - safeW) / 2
+    const panelX = useX ? Math.round(xOpt) : Math.round(overlayAnchorCenterX - safeW / 2)
     const desiredY = overlayAnchorTopY
-    const wa = screen.getDisplayMatching({ x: targetX, y: desiredY, width: safeW, height: requestedH }).workArea
-    const clampedY = Math.min(Math.max(desiredY, wa.y), Math.max(wa.y, wa.y + wa.height - requestedH))
-    const clampedX = Math.min(Math.max(targetX, wa.x), Math.max(wa.x, wa.x + wa.width - safeW))
-    overlayWindow.setBounds({ x: clampedX, y: clampedY, width: safeW, height: requestedH })
+    const wa = screen.getDisplayMatching({ x: panelX - inset, y: desiredY, width: envelope, height: requestedH }).workArea
+    const panel = overlayGeometry.clampPanelToWorkArea({ x: panelX, y: desiredY, width: safeW, height: requestedH }, wa)
+    overlayRestWidth = safeW
+    overlayWindow.setBounds({ x: panel.x - inset, y: panel.y, width: envelope, height: requestedH })
+    setOverlayNominalSize(envelope, requestedH)
     syncOverlayAnchorFromBounds(overlayWindow.getBounds())
+    overlayAux?.bodyMoved()
     return true
   }
 
-  // Height-only change — session turning on/off, an answer streaming in, the
-  // footer appearing/disappearing. The window's on-screen position must never
-  // shift here on its own. If the requested height would run past the bottom of
-  // the screen, cap the height instead of relocating the window; the panel's own
-  // content scroll (already in place) absorbs the difference, not the overlay.
-  const heightChanged = Math.abs(b.height - requestedH) > 1
-  if (!heightChanged) return false
+  // Height-only change — session turning on/off, an answer streaming in, the footer appearing/disappearing. The
+  // window's on-screen position must never shift here on its own. If the requested height would run past the bottom
+  // of the screen, cap the height instead of relocating the window; the panel's own content scroll (already in
+  // place) absorbs the difference, not the overlay.
   const wa = screen.getDisplayMatching(b).workArea
   const maxHeightHere = Math.max(43, wa.y + wa.height - b.y)
   const safeH = Math.min(requestedH, maxHeightHere)
-  if (Math.abs(b.height - safeH) <= 1) return false
-  overlayWindow.setSize(b.width, safeH)
+  // Compare with the height we set last, not with getBounds() (rounded to physical pixels, see overlayNominalSize).
+  const currentH = overlayNominalSize ? overlayNominalSize.height : b.height
+  if (overlayNominalSize ? currentH === safeH : Math.abs(currentH - safeH) <= overlayGeometry.RECT_ROUNDING_SLACK_PX) return false
+  // The width is the envelope we know, not the (rounded) one we just read back: feeding it back would grow the window.
+  overlayWindow.setSize(envelope, safeH)
+  setOverlayNominalSize(envelope, safeH)
   return true
 }
-
 function requestOverlayHitRegionSync() {
   if (overlayLiveResizing) return
   sendToOverlay('overlay-request-hit-regions')
@@ -1596,7 +2330,7 @@ let overlayHitPollStillTicks = 0
 let overlayHitPollLastCursor = { x: null, y: null }
 
 function syncOverlayBoundedCaptureFromCursor() {
-  if (!overlayWindow || overlayWindow.isDestroyed() || !overlayVisible) return
+  if (!overlayWindow || overlayWindow.isDestroyed() || !overlayVisible || !isOverlayBodyOpen()) return
   if (store.get('overlayMousePassthroughEnabled') === true) return
   if (overlayCaptureSuspended || overlayLiveResizing) return
 
@@ -1662,7 +2396,8 @@ function stopMousePassthroughPoll() {
 function applyOverlayMouseCapturePolicy() {
   if (!overlayWindow || overlayWindow.isDestroyed()) return
   const policy = resolveOverlayMouseCapture({
-    overlayVisible,
+    // A folded panel is invisible, so it ignores the mouse exactly like a hidden overlay.
+    overlayVisible: overlayVisible && isOverlayBodyOpen(),
     passthroughEnabled: store.get('overlayMousePassthroughEnabled') === true,
   })
   const mode = policy.forward ? 'forward' : policy.ignore ? 'ignore' : 'capture'
@@ -1697,6 +2432,7 @@ function shouldUseBackgroundProcessGrouping() {
 function getBackgroundManagedWindows() {
   return [
     overlayWindow,
+    ...(overlayAux ? overlayAux.windows() : []),
     settingsWindow,
     globalChatWindow,
     launcherWindow,
@@ -1907,6 +2643,7 @@ function applyTaskbarVisibility() {
   // After setup, every non-overlay window stays off the taskbar (stealth shell).
   const firstRun = isFirstRunSetupActive()
   for (const w of [
+    ...(overlayAux ? overlayAux.windows() : []),
     settingsWindow,
     globalChatWindow,
     launcherWindow,
@@ -1977,7 +2714,7 @@ function syncOverlayMouseCapture() {
   }
   const passthrough = store.get('overlayMousePassthroughEnabled') === true
   sendToOverlay('overlay-mouse-passthrough', passthrough && overlayVisible)
-  if (!overlayVisible) {
+  if (!overlayVisible || !isOverlayBodyOpen()) {
     stopOverlayHitPoll()
     clearOverlayHitRegions()
     // "Hidden" is only opacity 0: the window is still there. Without this it kept whatever capture state it had
@@ -2072,7 +2809,7 @@ async function shutdownApplication() {
     sessionMemory.shutdown()
   } catch (_) {}
   try {
-    currentAbortController?.abort()
+    askRequestState.abortAll()
   } catch (_) {}
   try {
     localStt.shutdown()
@@ -2407,21 +3144,21 @@ function createOnboardingWindow() {
 function requestSessionStart() {
   if (sessionActive) return
   if (!overlayWindow || overlayWindow.isDestroyed()) createOverlayWindow()
+  // A hidden overlay would draw the consent / first-run card inside an invisible window, so the Start button (or the
+  // Start Listen hotkey) would look dead. Bring it back first; this is the same path as the show-overlay hotkey.
+  if (!overlayVisible) showOverlay()
   sendToOverlay('prompt-audio-consent')
 }
 
 function moveOverlay(dx, dy) {
-  if (!overlayWindow) return
-  const [x, y] = overlayWindow.getPosition()
-  const [w, h] = overlayWindow.getSize()
-  const d = getDisplayBoundsNear(x, y)
-  overlayWindow.setPosition(
-    Math.max(d.x, Math.min(d.x + d.width - w, x + dx)),
-    Math.max(d.y, Math.min(d.y + d.height - h, y + dy))
-  )
+  if (!overlayWindow || overlayWindow.isDestroyed()) return
+  const b = overlayWindow.getBounds()
+  const panel = overlayGeometry.panelRectFromWindow(b, overlayRestWidth)
+  const wa = getDisplayBoundsNear(b.x, b.y)
+  // The notch above the panel moves with it and must stay on screen too (clampPanelToWorkArea keeps room for it).
+  placeOverlayPanel(overlayGeometry.clampPanelToWorkArea({ ...panel, x: panel.x + dx, y: panel.y + dy }, wa))
   saveOverlayPosition()
 }
-
 function createSettingsWindow(navOpts = null) {
   const tab = navOpts && typeof navOpts === 'object' ? String(navOpts.tab || '').trim() : ''
   const section = navOpts && typeof navOpts === 'object' ? String(navOpts.section || '').trim() : ''
@@ -2479,8 +3216,15 @@ function createSettingsWindow(navOpts = null) {
     ? path.join(__dirname, '..', 'out', 'settings', 'index.html')
     : path.join(__dirname, '..', 'renderer', 'settings', 'index.html'),
   { search })
+  // New windows need titles/AUMID reapplied (evidence pack does the same on create).
+  try {
+    syncProcessDisguise(store.get('processDisguiseMode'))
+  } catch (_) {}
   settingsWindow.on('closed', () => {
     settingsWindow = null
+    try {
+      screenshotQueue.setView('queue')
+    } catch (_) {}
     // Keybind capture can leave global shortcuts suspended if the renderer
     // never finishes cleanup — always restore on settings close.
     try {
@@ -2591,6 +3335,10 @@ function createLauncherWindow() {
     },
   })
   hardenWindow(launcherWindow)
+  // Follow "Hide from screen capture" from the first frame (later changes reach it through getStealthManagedWindows).
+  try {
+    launcherWindow.setContentProtection(isStealthModeEnabled())
+  } catch (_) {}
   launcherWindow.loadFile(getLauncherHtmlPath(), { search: `?theme=${launcherTheme}` })
   // Constructor `skipTaskbar: true` plus these re-asserts keep the launcher
   // out of the taskbar across show/restore/minimize cycles.
@@ -2641,7 +3389,14 @@ function setupTray() {
 }
 
 function updateTrayIcon() {
-  if (tray) tray.setImage(createTrayIcon(sessionActive))
+  if (!tray) return
+  if (trayDisguiseImage && !trayDisguiseImage.isEmpty?.()) {
+    try {
+      tray.setImage(trayDisguiseImage)
+      return
+    } catch (_) {}
+  }
+  tray.setImage(createTrayIcon(sessionActive))
 }
 
 function applyOpenAtLoginSetting(enabled) {
@@ -2695,10 +3450,33 @@ function appendSessionTranscriptLine(segment, capturedAt = Date.now()) {
   maybeDetectMeetingMode()
 }
 
+/** Recap progress goes to Settings and the Launcher only. The overlay is a stealth surface and has no use for it. */
 function broadcastMeetingSummaryStatus(payload) {
-  sendToOverlay('meeting-summary-status', payload)
   sendToSettingsWindow('meeting-summary-status', payload)
   sendToLauncher('meeting-summary-status', payload)
+}
+
+/**
+ * Automatic sending for a freshly saved recap. Nothing runs unless the user created an enabled rule (lib/connectors/rules.cjs),
+ * and never when "Do not save meetings" is on (finalizeMeetingSession returns before a recap exists). A failure never
+ * reaches the recap pipeline: it is logged by the rules service and shown as a short notification (no content in it).
+ */
+async function runConnectorAutoSend(record) {
+  try {
+    const out = await connectorRules.runForSession(record)
+    if (!out || !out.attempted) return
+    sendToSettingsWindow('connectors:auto-send-result', { attempted: out.attempted, sent: out.sent, failed: out.failed })
+    const failure = Array.isArray(out.failures) ? out.failures[0] : null
+    if (failure && Notification.isSupported()) {
+      const name = connectorsService.getCatalog().find((c) => c.id === failure.connectorId)?.name || 'a connector'
+      showDesktopNotification({
+        title: getBrandName(),
+        body: `Could not send your recap to ${name}. ${String(failure.error || '').slice(0, 120)}`,
+      })
+    }
+  } catch (e) {
+    console.warn('[connectors] automatic send failed to run')
+  }
 }
 
 async function finalizeMeetingSession(snapshot) {
@@ -2714,6 +3492,11 @@ async function finalizeMeetingSession(snapshot) {
     broadcastMeetingSummaryStatus({ state: 'generating' })
     const summaryResult = await generateMeetingSummary(snapshot, { store, getAiClient })
     const record = meetingSessions.save(snapshot, summaryResult)
+    if (store.get('vectorMemoryEnabled') === true) {
+      void vectorMemory.indexSession(record).catch((error) => {
+        console.warn('[vector-memory] index failed:', error?.message || error)
+      })
+    }
     broadcastMeetingSummaryStatus({
       state: 'ready',
       session: {
@@ -2723,6 +3506,19 @@ async function finalizeMeetingSession(snapshot) {
         startedAt: record.startedAt,
       },
     })
+    void runConnectorAutoSend(record)
+    if (store.get('longTermMemoryEnabled') !== false && String(summaryResult?.text || '').trim()) {
+      try {
+        longTermMemory.retain({
+          content: String(summaryResult.text).trim(),
+          source: 'meeting_summary',
+          mode: record.modeName,
+          meetingId: record.id,
+        })
+      } catch (e) {
+        console.warn('[long-term-memory] retain failed:', e?.message || e)
+      }
+    }
   } catch (e) {
     console.warn('[meeting-session] finalize failed:', e?.message || e)
     broadcastMeetingSummaryStatus({ state: 'error' })
@@ -2732,12 +3528,23 @@ async function finalizeMeetingSession(snapshot) {
 async function stopSession() {
   if (!sessionActive) return
   sessionActive = false
+  try {
+    simpleAutoAnswer.onMeetingStop()
+  } catch (e) {
+    console.warn('[AutoAnswer] onMeetingStop', e?.message || e)
+  }
 
   // Drain while capture may still be running — flush VAD before snapshot + before overlay stops mic.
   try {
     await localStt.stopListeningAndDrain()
   } catch (e) {
     console.warn('[local-stt] drain on stop:', e?.message || e)
+  }
+  // Flush cloud STT finals before closing sockets so the last interim sentence is not lost.
+  try {
+    await streamingStt.flushAll({ timeoutMs: 1200 })
+  } catch (e) {
+    console.warn('[streaming-stt] flush on stop:', e?.message || e)
   }
   // Close streaming STT sockets from main directly: the overlay renderer also asks for this
   // over IPC, but on quit the window may already be destroyed. Idempotent, safe to double-call.
@@ -2754,6 +3561,7 @@ async function stopSession() {
 
   const snapshot = sessionRecorder.end()
   sessionMemory.wipe()
+  conversationMemory.clearSession('overlay')
   sendToOverlay('session-purge')
   phoneLink.handleDesktopEvent('session-purge')
   updateTrayIcon()
@@ -2765,11 +3573,18 @@ async function stopSession() {
 function startSession() {
   if (sessionActive) return
   sessionActive = true
+  sessionGeneration += 1
   modeSuggestionSentThisSession = false
   modeSuggestionDismissedAt.clear()
   lastModeDetectAt = Date.now()
   sessionMemory.wipe()
+  conversationMemory.clearSession('overlay')
   sessionRecorder.begin(getSessionRecorderMeta())
+  try {
+    simpleAutoAnswer.onMeetingStart()
+  } catch (e) {
+    console.warn('[AutoAnswer] onMeetingStart', e?.message || e)
+  }
   updateTrayIcon()
   if (tray?.updateTrayMenu) tray.updateTrayMenu()
   sendToOverlay('session-status', true)
@@ -2797,6 +3612,7 @@ const CONTEXT_ROUTING_RULES = `
 async function buildProfileContextBlock({
   query = '',
   routeDecision = null,
+  skipAsyncReferenceRetrieval = false,
 } = {}) {
   const cacheKey = profileContextCacheKey(query, routeDecision)
   const cached = profileContextCache.get(cacheKey)
@@ -2844,7 +3660,21 @@ async function buildProfileContextBlock({
       generalPurposes: store.get('generalPurposes'),
       activeGeneralPurposeId: store.get('activeGeneralPurposeId'),
     })
-    out += appendix
+    // Smart retrieval: only when switched on, only for a LARGE resume/document block, and never worse than before.
+    let contextAppendix = appendix
+    if (store.get('retrievalEnabled') === true && !skipAsyncReferenceRetrieval) {
+      const retrieved = await applyRetrievalToContext({
+        appendix,
+        modeId,
+        question: String(query || ''),
+        resume: activeResume(store.get('resumeLibrary'), store.get('activeResumeId')),
+        document: modeId === MEETING_MODE_ID ? activeDocument(store.get('meetingDocuments'), store.get('activeMeetingDocumentId')) : null,
+        service: retrievalService,
+      })
+      contextAppendix = retrieved.appendix
+      if (retrieved.retrieval) console.log('[retrieval]', JSON.stringify(retrieved.retrieval))
+    }
+    out += contextAppendix
     console.log(
       '[profile-evidence]',
       JSON.stringify({
@@ -2861,6 +3691,36 @@ async function buildProfileContextBlock({
     console.warn('[context] profile block failed:', e?.message || e)
     return ''
   }
+}
+
+const RETRIEVAL_INDEX_ERRORS = Object.freeze({
+  'no-key': 'Add your key first.',
+  auth: 'The key was rejected.',
+  model: 'That model is not available.',
+  timeout: 'The provider took too long.',
+  network: 'Could not reach the provider.',
+})
+
+/** Builds the corpus from the active resume and document, and embeds it so the first Ask does not have to. */
+async function reindexRetrieval() {
+  try {
+    const resume = activeResume(store.get('resumeLibrary'), store.get('activeResumeId'))
+    const doc = activeDocument(store.get('meetingDocuments'), store.get('activeMeetingDocumentId'))
+    const corpus = retrievalService.buildCorpus({ resume, documents: doc ? [doc] : [] })
+    const out = await retrievalService.indexCorpus(corpus)
+    if (out.degraded) return { ok: false, passages: out.passages, error: RETRIEVAL_INDEX_ERRORS[out.degraded] || 'Could not index right now.' }
+    return { ok: true, passages: out.passages }
+  } catch (e) {
+    return { ok: false, error: 'Could not index right now.' }
+  }
+}
+
+function scheduleRetrievalReindex() {
+  if (retrievalReindexTimer) clearTimeout(retrievalReindexTimer)
+  retrievalReindexTimer = setTimeout(() => {
+    retrievalReindexTimer = null
+    if (store.get('retrievalEnabled') === true) void reindexRetrieval()
+  }, 1500)
 }
 
 function resolveContextRouteDecision({ userQuery, audioTranscript, _askMeta, hasLiveTranscript }) {
@@ -3048,23 +3908,30 @@ async function handleDetectQuestion(payload) {
 
 async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
   if (!isSessionActive() && _askMeta?.source !== 'global_chat') {
+    // Do not leave a Ctrl+Enter pre-capture stuck for a later ask.
+    if (_askMeta?.source !== 'global_chat') askRequestState.clearPendingVision()
     return { ok: false, reason: 'session_inactive' }
   }
   const askStartedAt = Number(_askMeta?._llmTriggerAt) || Date.now()
   let captureFinishedAt = askStartedAt
   let contextFinishedAt = askStartedAt
 
-  if (currentAbortController) { currentAbortController.abort(); currentAbortController = null }
-  const abortController = new AbortController()
-  currentAbortController = abortController
-  aiEventTarget = _askMeta?.source === 'global_chat' ? 'global_chat' : 'overlay'
+  const { source: askSource, controller: abortController } = askRequestState.beginAsk(_askMeta?.source)
+  aiEventTarget = askSource
 
   const provider = store.get('provider') || 'nvidia'
   const keyField = providers.getApiKeyField(provider)
-  const apiKey = store.get(keyField)
+  const baseURLForKey = providers.resolveBaseURL(provider, (k) => store.get(k))
+  const apiKey = providers.effectiveApiKey(provider, store.get(keyField), baseURLForKey)
   if (!apiKey) {
-    sendToAiEventTarget('ai-error', 'No API key. Settings → paste your key.')
-    currentAbortController = null
+    sendToAiEventTarget(
+      'ai-error',
+      provider === 'custom'
+        ? 'Add a local server URL under Settings → AI Provider (Custom), or paste an API key.'
+        : 'No API key. Settings → paste your key.',
+    )
+    askRequestState.clearIfCurrent(askSource, abortController)
+    if (askSource === 'overlay') askRequestState.clearPendingVision()
     return { ok: false }
   }
 
@@ -3101,11 +3968,11 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     }
   }
 
-  const retrievalQuery = [
-    userQ,
-    audioCombined,
-    structured.slice(0, 600),
-  ]
+  // The question the router and retrieval see is only what the user typed or what was heard.
+  // The screen-ask instruction ("## TASK …") used to be included here, and its own wording
+  // ("provide … solution code") matched the coding detector, so every screenshot was answered
+  // as a coding problem. With nothing on screen to solve, the model invented one.
+  const retrievalQuery = [userQ, audioCombined]
     .map((s) => String(s || '').trim())
     .filter(Boolean)
     .join(' ')
@@ -3115,7 +3982,99 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
   const isAutoSpeechAsk = _askMeta?.auto === true && _askMeta?.source === 'speech'
   const detectedQuestion = isAutoSpeechAsk ? String(_askMeta?.detectedQuestion || '').trim() : ''
   const currentQuestion = normalizeFollowUpQuestion(userQ || structuredActiveQuestion || detectedQuestion || audioCombined)
-  const routingQuery = currentQuestion || retrievalQuery
+  const conversationSessionId = _askMeta?.source === 'global_chat' ? 'global_chat' : 'overlay'
+
+  // Follow-ups: typed or hotkey text, OR the latest thing someone said (an interviewer asks "can you do the same code
+  // simpler?" and the user presses Ask, which is a screen-led ask with no typed text). Auto asks never. The "Clarify"
+  // and "Follow up" chips refer to the last answer by design, so they always get it.
+  const isActionChipAsk = _askMeta?.source === 'action-chip'
+  const chipRefersToLastAnswer =
+    isActionChipAsk &&
+    (_askMeta?.chipId === 'clarify' || _askMeta?.chipId === 'followup' || _askMeta?.chipId === 'shorten')
+  const followUpText = userQ
+    ? currentQuestion
+    : normalizeFollowUpQuestion(structuredActiveQuestion || lastSpokenLine(audioCombined))
+  const mayBeFollowUp = !isAutoSpeechAsk && !!followUpText && (!isActionChipAsk || chipRefersToLastAnswer)
+  const freshTurn = (turn) => (turn && Date.now() - Number(turn.timestamp || 0) <= FOLLOW_UP_MAX_AGE_MS ? turn : null)
+  let followUp = null
+  if (mayBeFollowUp) {
+    if (chipRefersToLastAnswer) {
+      const turn = freshTurn(conversationMemory.getRecentTurns(conversationSessionId, 1)[0])
+      const kind = _askMeta.chipId === 'clarify' ? 'refinement' : 'bare'
+      followUp = turn
+        ? Object.freeze({ kind, currentQuestion, turn, needsClarification: false, contextBlock: buildFollowUpContextBlock(kind, turn, currentQuestion) })
+        : Object.freeze({ kind, currentQuestion, needsClarification: true })
+    } else {
+      followUp = resolveConversationFollowUp({
+        question: followUpText,
+        sessionId: conversationSessionId,
+        memory: {
+          resolveSameSession: (sid, q) => freshTurn(conversationMemory.resolveSameSession(sid, q)),
+          getLastCodingTurn: (sid) => freshTurn(conversationMemory.getLastCodingTurn(sid)),
+        },
+      })
+    }
+  }
+  // Interviewer just spoke (speech-edge) and the latest line looks like a spoken follow-up —
+  // attach prior-exchange context even when Ask has no typed text (Parakeet / Deepgram / any STT).
+  if (
+    !followUp &&
+    !userQ &&
+    followUpText &&
+    speechEdgeTracker.getState().interviewerSpokeWithin(15000) &&
+    isAutoFollowUp(followUpText)
+  ) {
+    const auto = resolveAutoFollowUp({
+      question: followUpText,
+      sessionId: conversationSessionId,
+      memory: conversationMemory,
+      detectorSaysFollowUp: true,
+    })
+    if (auto?.contextBlock && auto.turns?.length) {
+      followUp = Object.freeze({
+        kind: 'auto',
+        currentQuestion: auto.currentQuestion,
+        turn: auto.turns[auto.turns.length - 1],
+        needsClarification: false,
+        contextBlock: auto.contextBlock,
+      })
+    }
+  }
+  // A SPOKEN question that merely looks like a follow-up ("why?") with nothing earlier to refer to is answered normally
+  // from the transcript; only typed or hotkey text gets the "nothing to follow up on" message below.
+  if (followUp?.needsClarification && !userQ) followUp = null
+  if (followUp?.needsClarification) {
+    // Nothing earlier to work from. Say so instead of letting the model invent an answer (this is what produced
+    // resume stories for a bare "Continue.").
+    const hasAnyTurn = !!freshTurn(conversationMemory.getRecentTurns(conversationSessionId, 1)[0])
+    const clarification = hasAnyTurn
+      ? followUp.clarificationText || 'Can you clarify what you want me to explain?'
+      : 'There is no earlier answer to follow up on yet. Ask a question first.'
+    sendToAiEventTarget('ai-start', {
+      askSource: 'prompt',
+      transcriptEcho: null,
+      transcriptEchoContext: null,
+      screenContext: null,
+      sourceBadges: [],
+    })
+    sendToAiEventTarget('ai-token', clarification)
+    lastResponse = clarification
+    askRequestState.clearIfCurrent(askSource, abortController)
+    if (askSource === 'overlay') askRequestState.clearPendingVision()
+    sendToAiEventTarget('ai-thinking', false)
+    // The speech buffer was not used, so the overlay keeps it for the next ask.
+    return { ok: false }
+  }
+  // A resolved follow-up works from the earlier exchange, not from whatever is on screen: no screenshot, and the
+  // "analyze the attached screenshot" screen-led instructions do not apply (this is what answered
+  // "I don't see any code in the screenshot" to a spoken "can you do the same code simpler?").
+  const followUpOwnsTurn = !!followUp?.turn
+  // May demote to false after capture if process-queue found no frames (transcript-led fallback).
+  let screenLed = isScreenMode && !followUpOwnsTurn
+  if (followUp?.turn) console.log(`[follow-up] kind=${followUp.kind} spoken=${!userQ}`)
+  const routingQuery = followUp?.turn
+    ? `${followUpText} ${followUp.turn.userMessage}`.trim()
+    : currentQuestion || retrievalQuery
 
   let routeDecision = resolveContextRouteDecision({
     userQuery: routingQuery,
@@ -3123,9 +4082,28 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     _askMeta,
     hasLiveTranscript: !!String(audioCombined).trim(),
   })
+  // "Other solution" / "optimize it" / "now in Java" continue a coding problem: coding contract, never the resume.
+  if ((followUp?.kind === 'coding' || followUp?.kind === 'rewrite') && routeDecision) {
+    if (followUp?.forbidProfileContext || followUp?.kind === 'coding') {
+      routeDecision = { ...routeDecision, useResume: false, stripEmbeddedProfile: true, answerContract: 'coding_answer' }
+    }
+  }
+  // Bare / refine follow-ups reclaim the referent turn's evidence pools.
+  if (
+    followUpOwnsTurn &&
+    store.get('followUpSourceContinuityEnabled') !== false &&
+    followUp?.kind !== 'coding' &&
+    followUp?.forbidProfileContext !== true
+  ) {
+    routeDecision = applyFollowUpSourceContinuity(
+      routeDecision,
+      followUp?.turn?.contextSourcesUsed,
+      true,
+    )
+  }
   // Screen-led asks: unless the spoken/typed ask is clearly personal, never attach resume / STAR path.
   // Empty routing text on Ctrl+Enter used to fall into behavioral_interview_answer + personalInfo.
-  if (isScreenMode && routeDecision) {
+  if (screenLed && routeDecision) {
     const personalScreenAsk =
       looksPersonalQuestion(routingQuery) || routeDecision.requiresPersonalInfo === true
     if (!personalScreenAsk) {
@@ -3144,12 +4122,18 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     }
   }
 
-  const profileQuery = currentQuestion || retrievalQuery
-  const skipAsyncReferenceRetrieval = isScreenMode && !String(profileQuery).trim()
+  // A follow-up ("make it shorter") says nothing about the topic: look up the question it refers to.
+  const profileQuery = followUp?.turn ? routingQuery : currentQuestion || retrievalQuery
+  const skipAsyncReferenceRetrieval = screenLed && !String(profileQuery).trim()
 
-  // noScreen: true = audio/text only — skip all screenshot capture.
-  // InterviewMan auto-answer is transcript-only. Ctrl+Enter still captures unless the overlay asked not to.
-  const noScreen = !!_askMeta?.noScreen || isAutoSpeechAsk
+  // Screen policy (aligned with reference capture ≠ ask):
+  //   none     — Auto Answer / follow-up / explicit noScreen: never attach images
+  //   queue    — Ctrl+Enter / process: use Ctrl+H queue only (no live capture)
+  //   capture  — rare force path: live capture when queue empty (action chips may set this)
+  const forceLiveCapture = _askMeta?.forceLiveCapture === true || _askMeta?.captureAndAsk === true
+  const noScreen = !!_askMeta?.noScreen || isAutoSpeechAsk || followUpOwnsTurn
+  // A follow-up must not leave a stale pending frame for the NEXT ask.
+  if (followUpOwnsTurn || noScreen) askRequestState.clearPendingVision()
   const getStore = (k) => store.get(k)
   const model = providers.getModelForProvider(provider, getStore)
   // Provider registry + per-model multimodal gate (NIM Nemotron VL, Groq vision, etc.).
@@ -3158,39 +4142,82 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     providers.supportsVision(provider) &&
     isMultimodalChatModel(provider, model)
   let visionB64 = null
+  /** Extra frames from Ctrl+H queue (capture ≠ ask), oldest→newest after the primary frame. */
+  let queuedVisionB64List = []
 
   const capturePromise = (async () => {
-    if (!wantVision) return null
+    if (!wantVision) {
+      if (askSource === 'overlay') askRequestState.clearPendingVision()
+      return { primary: null, queued: [], paths: [] }
+    }
     try {
-      // Hotkey pre-capture (taken at Ctrl+Enter instant) beats any later async capture.
-      if (pendingAskVisionB64) {
-        const b64 = pendingAskVisionB64
-        pendingAskVisionB64 = null
-        console.log('[vision] hotkey pre-capture, b64 len:', b64?.length)
-        return b64
+      // Ctrl+Shift+Enter already captured a frame. Use only that — do not drain the Ctrl+H queue.
+      if (_askMeta?.directCapture === true) {
+        const hotkeyB64 = askRequestState.takePendingVision(askSource)
+        const directPreview = askRequestState.takePendingPreview(askSource)
+        if (!hotkeyB64) {
+          console.log('[vision] direct capture missing — not falling back to the queue')
+          return { primary: null, queued: [], paths: [], directPreview: null }
+        }
+        console.log('[vision] direct capture (Ctrl+Shift+Enter), b64 len:', hotkeyB64.length)
+        return { primary: hotkeyB64, queued: [], paths: [], directPreview }
+      }
+      // Queue-first: Ctrl+H enqueues frames; Ctrl+Enter consumes them. No live capture.
+      const queuedItems = await screenshotQueue.takeVisionPayloads({ max: 3 }).catch(() => [])
+      const hotkeyB64 = askRequestState.takePendingVision(askSource)
+      if (hotkeyB64) {
+        console.log('[vision] pending capture, b64 len:', hotkeyB64?.length)
+        const queuedB64 = queuedItems.map((i) => i.b64)
+        return {
+          primary: hotkeyB64,
+          queued: queuedB64.filter((b) => b !== hotkeyB64),
+          paths: queuedItems.map((i) => i.path),
+        }
+      }
+      if (queuedItems.length) {
+        const queuedB64 = queuedItems.map((i) => i.b64)
+        console.log('[vision] using', queuedItems.length, 'queued screenshot(s)')
+        return {
+          primary: queuedB64[queuedB64.length - 1],
+          queued: queuedB64.slice(0, -1),
+          paths: queuedItems.map((i) => i.path),
+        }
+      }
+      // Default process path never live-captures — empty queue means transcript/audio-only Ask.
+      if (!forceLiveCapture) {
+        console.log('[vision] queue empty — skipping live capture (process / transcript ask)')
+        return { primary: null, queued: [], paths: [] }
       }
       const b64 = await screenCapture.captureScreenForVision({
         bypassCaptureCooldown: !!_askMeta?.bypassCaptureCooldown,
       })
-      console.log('[vision] live capture, b64 len:', b64?.length ?? 'null')
-      return b64
+      console.log('[vision] live capture (forced), b64 len:', b64?.length ?? 'null')
+      return { primary: b64, queued: [], paths: [] }
     } catch (e) {
-      pendingAskVisionB64 = null
+      askRequestState.clearPendingVision()
       console.warn('[vision] capture failed:', e?.message || e)
-      return null
+      return { primary: null, queued: [], paths: [] }
     }
   })()
 
-  const profileBlockPromise = buildProfileContextBlock({
-    query: profileQuery,
-    routeDecision,
-    skipAsyncReferenceRetrieval,
-  })
+  // Coding follow-ups forbid the resume/mode profile layer — prior code is the only referent.
+  const forbidProfileContext = followUp?.forbidProfileContext === true || followUp?.kind === 'coding'
+  const profileBlockPromise = forbidProfileContext
+    ? Promise.resolve('')
+    : buildProfileContextBlock({
+        query: profileQuery,
+        routeDecision,
+        skipAsyncReferenceRetrieval,
+      })
 
-  const [capturedVisionB64, profileBlock] = await Promise.all([capturePromise, profileBlockPromise])
-  visionB64 = capturedVisionB64
+  const [capturedVision, profileBlock] = await Promise.all([capturePromise, profileBlockPromise])
+  visionB64 = capturedVision?.primary || null
+  queuedVisionB64List = Array.isArray(capturedVision?.queued) ? capturedVision.queued : []
   captureFinishedAt = Date.now()
   contextFinishedAt = captureFinishedAt
+  if (forbidProfileContext) {
+    console.log('[follow-up] profile skipped (no-leak coding path)')
+  }
 
   let phoneVisionB64 = null
   if (
@@ -3205,8 +4232,43 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
       console.warn('[phone-mirror] screencap failed:', e?.message || e)
     }
   }
+  // Ctrl+Enter with an empty queue must not keep screen-led rules (no image attached).
+  const askedForScreen = screenLed
+  if (screenLed && !visionB64 && !phoneVisionB64) {
+    screenLed = false
+    console.log('[vision] demoted screen-led → transcript/audio-led (no screenshot attached)')
+  }
 
-  const effectiveAnswerContract = routeDecision?.answerContract
+  // Screen-coding promotion (Natively isPromotedScreenCodingTurn): empty / "What should I say about this?"
+  // with an attached screenshot must enter the coding lane before the contract block is built — otherwise
+  // Conversational hmm/uh wins and the model narrates the problem instead of solving it.
+  const hasAskImages = !!(visionB64 || phoneVisionB64 || (Array.isArray(queuedVisionB64List) && queuedVisionB64List.length > 0))
+  const codingPromptQ = followUp?.resolvedQuestion || routingQuery || currentQuestion || userQ || ''
+  let promotedScreenCodingTurn = false
+  if (
+    !followUpOwnsTurn &&
+    isPromotedScreenCodingTurn({
+      alreadyCoding:
+        routeDecision?.answerContract === 'coding_answer' ||
+        routeDecision?.plan?.answerType === 'coding_question_answer',
+      question: codingPromptQ,
+      hasImages: hasAskImages,
+      screenText: _askMeta?.screenText,
+    })
+  ) {
+    promotedScreenCodingTurn = true
+    if (routeDecision) {
+      routeDecision = {
+        ...routeDecision,
+        useResume: false,
+        stripEmbeddedProfile: true,
+        answerContract: 'coding_answer',
+        plan: { ...(routeDecision.plan || {}), answerType: 'coding_question_answer' },
+      }
+    }
+  }
+
+  let effectiveAnswerContract = routeDecision?.answerContract
   const contractBlock = effectiveAnswerContract ? formatAnswerContractBlock(effectiveAnswerContract) : ''
   const speakerIdentityBlock = formatSpeakerIdentityBlock(routeDecision)
   const domainBlock = routeDecision?.domainTag ? formatDomainRoutingBlock(routeDecision.domainTag) : ''
@@ -3216,9 +4278,12 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
   } else if (_askMeta?.skillSlug) {
     skillBlock = skillsService.buildSkillBlock(String(_askMeta.skillSlug))
     if (!skillBlock.trim()) {
-      sendToAiEventTarget('ai-error', `Skill "/${_askMeta.skillSlug}" not found. Settings → Profile → Skills to create it.`)
+      sendToAiEventTarget(
+        'ai-error',
+        `Skill "/${_askMeta.skillSlug}" was not found. Type / in the overlay input to see installed skills, or add one under Settings → Profile → Skills.`,
+      )
       sendToAiEventTarget('ai-thinking', false)
-      currentAbortController = null
+      askRequestState.clearIfCurrent(askSource, abortController)
       return
     }
   }
@@ -3232,23 +4297,56 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
   if (_askMeta?.pastMeetingContext && String(_askMeta.pastMeetingContext).trim()) {
     fullSystem += `\n\n---\n## PAST MEETING CONTEXT (recall — facts only, do not invent)\n${String(_askMeta.pastMeetingContext).trim().slice(0, 4000)}`
   }
+  if (store.get('intelligenceRoutingEnabled') !== false && askSource !== 'global_chat') {
+    try {
+      const recallQ = String(routingQuery || currentQuestion || userQ || '').trim()
+      if (recallQ.length >= 4) {
+        const prompts = normalizePromptsList(store.get('contextPrompts') || [])
+        const activePrompt = getActivePrompt(prompts, store.get('activeContextPromptId') || null)
+        const portBlock = await gatherRetrievalPorts({
+          query: recallQ,
+          store,
+          transcript: String(audioCombined || ''),
+          screenText: String(_askMeta?.screenText || ''),
+          resume: activeResume(store.get('resumeLibrary'), store.get('activeResumeId')),
+          activePrompt,
+          prompts,
+          meetingSessions: meetingSessions.list(),
+          vectorMemory,
+          retrievalService,
+          hindsight: hindsightAdapter,
+          skipProfile: followUp?.forbidProfileContext === true,
+        })
+        if (portBlock) fullSystem += `\n\n---\n${portBlock.slice(0, 4200)}`
+      }
+    } catch (e) {
+      console.warn('[retrieval-ports]', e?.message || e)
+    }
+  }
+  // Global Chat ordinary second questions: attach prior turns when this is not already a follow-up rewrite.
+  if (askSource === 'global_chat' && !followUpOwnsTurn) {
+    fullSystem += buildGlobalChatThreadBlock(conversationMemory, 'global_chat')
+  }
   if (structured) {
     const segmentedTranscript =
       structured.includes('## ACTIVE QUESTION') || /\[(INTERVIEWER|ME)\]:/i.test(structured)
-    const nativelyLabeled = /\[(INTERVIEWER|ME)\]:/i.test(structured)
+    const speakerLabeled = /\[(INTERVIEWER|ME)\]:/i.test(structured)
     fullSystem = `${fullSystem}\n\n---\n${isAutoSpeechAsk
       ? 'You will be given an interview transcript, which might contain some transcript errors.'
-      : isScreenMode
-      ? 'This is a screen-led request. Analyze the attached screenshot and solve the visible problem completely. If ## QUESTION is present, answer it directly and use the screen as evidence.'
+      : screenLed
+      ? 'This is a screen-led request. Answer only a question, task, or message that is actually visible in the screenshot. If none is visible, reply with one sentence that there is nothing to answer, and do not invent a problem. If ## QUESTION is present, answer it directly and use the screen as evidence.'
       : segmentedTranscript
-        ? nativelyLabeled
+        ? speakerLabeled
           ? 'Answer the most recent [INTERVIEWER] line in the transcript. [ME] lines are the user\'s own speech — context only unless no interviewer question exists.'
           : 'Answer ONLY the ACTIVE QUESTION in the user message. RECENT CONTEXT is optional clarification — do not merge unrelated earlier questions.'
         : 'Respond ONLY to the last clear question in QUESTION, AUDIO, or TRANSCRIPT. SCREEN is supporting context and must not override an unrelated spoken or typed request.'
     }`
   }
-  if (isScreenMode) {
+  if (screenLed) {
     fullSystem += `\n\n---\n${SCREEN_QUESTION_RULES}`
+  }
+  if (hasAskImages) {
+    fullSystem += `\n\n---\n${SCREEN_DIRECT_VISION_INSTRUCTION}`
   }
   if (isAutoSpeechAsk) {
     fullSystem += `\n\n---\n${AUTO_SPEECH_TRANSCRIPT_RULES}`
@@ -3260,21 +4358,66 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     fullSystem += `\n\n---\n${TRANSCRIPT_ERROR_NOTE}`
   }
 
+  const priorCodingFormat = conversationMemory.getLastCodingTurn(conversationSessionId)?.codingFormat
+  const inheritedScript = inheritInlineScript(codingPromptQ, priorCodingFormat)
+  let codingSignals = promotedScreenCodingTurn
+    ? screenPromotedCodingSignals(codingPromptQ)
+    : resolveCodingPromptSignals({
+        question: codingPromptQ,
+        answerType: followUp?.resolvedAnswerType || routeDecision?.plan?.answerType,
+        priorCodingTurnExists: followUpOwnsTurn || !!priorCodingFormat,
+        explicitFormat: followUp?.explicitCodingContract || inheritedScript || null,
+        surroundingText: _askMeta?.screenText,
+      })
+  if (promotedScreenCodingTurn) {
+    effectiveAnswerContract = 'coding_answer'
+  }
   const interviewSuffixOpts = {
-    answerContract: routeDecision?.answerContract,
-    forceCodingContract: routeDecision?.answerContract === 'coding_answer',
+    answerContract: effectiveAnswerContract,
+    forceCodingContract: effectiveAnswerContract === 'coding_answer',
   }
   fullSystem = `${fullSystem}\n\n---\n${getInterviewAnswerSuffixFromStore(store, interviewSuffixOpts)}`
+  const appliedCodingFormat = followUp?.explicitCodingContract || codingSignals.codingFormat || inheritedScript || null
+  if (
+    followUpOwnsTurn &&
+    (followUp?.kind === 'coding' || effectiveAnswerContract === 'coding_answer' || codingSignals.codingTask)
+  ) {
+    const explicitFmt = appliedCodingFormat
+    const shape = explicitFmt ? null : codingSignals.codingShape || 'solve'
+    fullSystem = `${fullSystem}\n\n---\n${buildCodingContractPrompt(explicitFmt, {
+      codingShape: shape || 'solve',
+    })}`
+  } else if (effectiveAnswerContract === 'coding_answer' && codingSignals.codingTask) {
+    fullSystem = `${fullSystem}\n\n---\n${buildCodingContractPrompt(appliedCodingFormat, {
+      codingShape: codingSignals.codingShape || 'solve',
+    })}`
+  }
+  if (promotedScreenCodingTurn && isRepeatPressAsk(codingPromptQ, codingSignals.codingShape)) {
+    fullSystem += `\n\n---\n## REPEAT PRESS
+The user triggered this action with a coding problem on screen and NO new question. That is a request for the COMPLETE solution to the on-screen problem, in the shape the coding contract asks for, even if a previous answer in this conversation already covered it, and even if this looks like a follow-up. Never respond with commentary on, agreement with, or a summary of an earlier answer. Produce the answer as if asked for the first time.`
+  }
 
   const transcript = String(audioCombined).trim()
   const hasActionableText = /[a-z0-9]/i.test(
     `${userQ}\n${structuredActiveQuestion}\n${transcript}`,
   )
-  if (isScreenMode && !visionB64 && !phoneVisionB64 && !hasActionableText) {
-    currentAbortController = null
+  // Nothing to answer: no typed question, no heard speech, no image, no recalled meeting, no skill. The renderer's
+  // structured prompt is never empty (it carries "## TASK Analyze the attached screenshot…" or "No context
+  // available."), so the model must not be called here: with only the mode prompt it invents a typical interview
+  // problem (the "first non-repeating character" answers) and presents it as the answer.
+  const hasPastMeeting = !!String(_askMeta?.pastMeetingContext || '').trim()
+  const hasSkill = !!(_askMeta?.skillSlug || String(_askMeta?.skillBlock || '').trim())
+  if (!visionB64 && !phoneVisionB64 && !hasActionableText && !hasPastMeeting && !hasSkill) {
+    askRequestState.clearIfCurrent(askSource, abortController)
+    askRequestState.clearPendingVision()
+    console.log(`[ask] nothing to answer (no question, transcript or screenshot) — model not called (source=${_askMeta?.source || 'n/a'})`)
     sendToAiEventTarget(
       'ai-error',
-      'Screen analysis is unavailable because no screenshot was captured or the selected provider/model does not support vision.',
+      askedForScreen && !wantVision
+        ? 'Screen analysis is unavailable because the selected provider/model does not support vision.'
+        : askedForScreen
+          ? 'Nothing to analyse yet. Capture a screenshot first (Ctrl+H), or speak or type your question.'
+          : 'Nothing to answer yet. Nothing was heard or typed.',
     )
     sendToAiEventTarget('ai-thinking', false)
     return { ok: false }
@@ -3282,7 +4425,8 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
   // Block if there's truly nothing to respond to (no speech, typed question, or structured context).
   // Vision screenshots are handled separately via visionB64 — they don't need text input.
   if (!transcript && !userQ && !structured && !visionB64) {
-    currentAbortController = null
+    askRequestState.clearIfCurrent(askSource, abortController)
+    askRequestState.clearPendingVision()
     sendToAiEventTarget('ai-no-output')
     sendToAiEventTarget('ai-thinking', false)
     return { ok: false }
@@ -3309,11 +4453,25 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
       contextParts.push(`## QUESTION\n${userQ}`)
     } else if (visionB64) {
       // Screen-only turn (no speech, no typed question): instruct the LLM to analyse the screenshot directly.
-      contextParts.push('## TASK\nAnalyze the attached screenshot. Identify and solve or answer the question, problem, or task visible on screen. If it is a coding or algorithm question, provide the full solution code immediately.')
+      contextParts.push('## TASK\nAnalyze the attached screenshot. Answer only a question, task, or message that is actually visible. If none is visible, reply with one sentence that there is nothing to answer. Do not invent one.')
     } else {
       contextParts.push('## TASK\nRespond based on the audio transcript above.')
     }
     userTurnText = contextParts.join('\n\n')
+  }
+  // A resolved follow-up goes to the model together with the exact exchange it refers to.
+  // A resolved follow-up (typed or spoken) goes to the model as the exact exchange it refers to plus the follow-up.
+  if (followUp?.contextBlock) {
+    userTurnText = followUp.contextBlock
+    if (followUp.kind === 'coding' && followUp.turn) {
+      const snap = codingConversationState.get(conversationSessionId)
+      const problem = snap?.currentProblem || followUp.turn.userMessage
+      const followLine = followUp.resolvedQuestion || followUp.currentQuestion
+      userTurnText = userTurnText.replace(
+        `## CURRENT FOLLOW-UP\n${followLine}`,
+        `## CURRENT FOLLOW-UP\n${withActiveCodingProblem(followLine, problem)}`,
+      )
+    }
   }
   if (!String(userTurnText).includes('<answered_questions>')) {
     const memoryBlock = formatAnsweredQuestionsBlock(
@@ -3330,6 +4488,10 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
   if (visionB64) {
     content.unshift({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${visionB64}` } })
   }
+  for (const extra of queuedVisionB64List) {
+    if (!extra || extra === visionB64) continue
+    content.unshift({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${extra}` } })
+  }
   if (phoneVisionB64) {
     content.push({
       type: 'image_url',
@@ -3337,7 +4499,7 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     })
   }
 
-  const hasVision = !!visionB64
+  const hasVision = !!visionB64 || queuedVisionB64List.length > 0
   const includeScreen = !!(hasVision || (structured && hasScreenFromOverlay))
   const displayAskSource = deriveDisplayAskSource({
     hasQuestion,
@@ -3364,11 +4526,44 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
       ? _askMeta.screenContext.trim()
       : null
 
+  const sourceBadges = buildAnswerSourceBadges({
+    routeDecision,
+    hasVision,
+    hasPastMeeting: !!(
+      _askMeta?.pastMeetingContext && String(_askMeta.pastMeetingContext).trim()
+    ),
+    hasSkill: !!(skillBlock && String(skillBlock).trim()),
+    hasTranscript: hasAudio,
+    followUp: followUpOwnsTurn,
+  })
+  let usagePreviews = []
+  if (
+    typeof capturedVision?.directPreview === 'string' &&
+    capturedVision.directPreview.startsWith('data:image')
+  ) {
+    usagePreviews = [capturedVision.directPreview]
+  } else if (hasVision && Array.isArray(capturedVision?.paths) && capturedVision.paths.length) {
+    try {
+      usagePreviews = await makeUsagePreviews(capturedVision.paths)
+    } catch (e) {
+      console.warn('[usage-previews] failed:', e?.message || e)
+    }
+    if (!usagePreviews.length) {
+      for (const p of capturedVision.paths.slice(0, 4)) {
+        try {
+          const preview = await screenshotQueue.getBase64Preview(p)
+          if (preview && preview.startsWith('data:image')) usagePreviews.push(preview)
+        } catch (_) {}
+      }
+    }
+  }
   sendToAiEventTarget('ai-start', {
     askSource: displayAskSource,
     transcriptEcho,
     transcriptEchoContext,
     screenContext: screenContextForUi,
+    sourceBadges,
+    usagePreviews,
   })
   llmResponseInFlight = true
 
@@ -3386,6 +4581,7 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
           : ''
     let fullText = ''
     let firstTokenAt = 0
+    const reasoningFilter = new StreamingReasoningFilter()
     const tokenBatcher = createAiTokenBatcher((chunk) => sendToAiEventTarget('ai-token', chunk))
     // The Groq on-demand tier allows 8K TPM for Qwen 3.6. Screenshot and
     // prompt input commonly consume 3–4K tokens. A bounded output also avoids
@@ -3394,9 +4590,14 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     // Answer length setting applies to ALL chat providers (prompt depth + completion budget).
     // Coding budget only when the routed answer contract is coding_answer — technical
     // explanations (e.g. "explain Transformers") keep Short/Medium/Long word budgets.
-    const maxTokens = maxTokensForAnswerLength(answerLength, {
-      coding: effectiveAnswerContract === 'coding_answer',
-    })
+    // Explicit follow-up format contracts (complexity_only / code_only / …) use a tight budget.
+    const contractMaxTokens = maxTokensForCodingContract(followUp?.explicitCodingContract)
+    const maxTokens =
+      contractMaxTokens != null
+        ? contractMaxTokens
+        : maxTokensForAnswerLength(answerLength, {
+            coding: effectiveAnswerContract === 'coding_answer',
+          })
     // Same-provider NVIDIA multimodal chain (bench-ranked). Chat no longer depends on Groq.
     // When the screen itself is the question (screenshot with no typed or spoken question, or a coding ask
     // with a screenshot) the capable thinking models answer first; see pickNvidiaAskModel for why. Ordinary
@@ -3412,21 +4613,56 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
             contract: effectiveAnswerContract,
           })
         : null
-    const askModel = nvidiaPick ? nvidiaPick.model : model
+    let askModel = nvidiaPick ? nvidiaPick.model : model
+    const hasOverlaySpeechContext = hasSpeechFromOverlay || !!String(transcript || '').trim()
+    // Follow-ups and speech-led asks should not wait on a reasoning primary (live: 4–25 s to first token).
+    if (
+      provider === 'nvidia' &&
+      isReasoningNvidiaModel(askModel) &&
+      (followUpOwnsTurn || hasOverlaySpeechContext)
+    ) {
+      askModel = DEFAULT_NVIDIA_CHAT_MODEL
+    }
+    // Screenshot-only asks (H then Enter): fast VL first even if Settings saved a reasoning model.
+    if (
+      provider === 'nvidia' &&
+      isReasoningNvidiaModel(askModel) &&
+      screenOnlyAsk &&
+      (visionB64 || phoneVisionB64) &&
+      !hasOverlaySpeechContext &&
+      !userQ
+    ) {
+      askModel = DEFAULT_NVIDIA_CHAT_MODEL
+    }
+    // Coding + screenshot still screen-led, but must not block on a user-selected reasoning primary.
+    if (
+      provider === 'nvidia' &&
+      isReasoningNvidiaModel(askModel) &&
+      nvidiaPick?.screenModel &&
+      (visionB64 || phoneVisionB64) &&
+      effectiveAnswerContract === 'coding_answer'
+    ) {
+      askModel = DEFAULT_NVIDIA_CHAT_MODEL
+    }
     const NVIDIA_FALLBACK_MODELS = nvidiaPick ? nvidiaPick.fallbacks : nvidiaFallbackModelsFor(model)
     const nvidiaKey = String(store.get(providers.getApiKeyField('nvidia')) || '').trim()
     const groqKey = String(store.get(providers.getApiKeyField('groq')) || '').trim()
-    const nvFallbacks = provider === 'nvidia' && nvidiaKey
-      ? NVIDIA_FALLBACK_MODELS
-          .filter((id) => id !== askModel && isMultimodalChatModel('nvidia', id))
-          .map((id) => ({
-            provider: 'nvidia',
-            apiKey: nvidiaKey,
-            model: id,
-            maxTokens,
-          }))
-      : []
+    // Text-only follow-ups must not wait out a VL/reasoning fallback chain (live: 20s+ then 120B VL).
+    const hasVisionPayload = !!(visionB64 || phoneVisionB64)
+    const nvFallbacks =
+      followUpOwnsTurn || !nvidiaKey || provider !== 'nvidia'
+        ? []
+        : NVIDIA_FALLBACK_MODELS
+            .filter((id) => id !== askModel && isMultimodalChatModel('nvidia', id))
+            .filter((id) => !(hasVisionPayload && isReasoningNvidiaModel(id)))
+            .map((id) => ({
+              provider: 'nvidia',
+              apiKey: nvidiaKey,
+              model: id,
+              maxTokens,
+            }))
     // Groq Qwen 3.8 is multimodal, so it can cover text or a screenshot if NVIDIA fails.
+    // Keep Groq as a fast text escape hatch for follow-ups (no VL wait).
     const groqFallback =
       provider === 'nvidia' && groqKey
         ? [{ provider: 'groq', apiKey: groqKey, model: DEFAULT_GROQ_CHAT_MODEL, maxTokens }]
@@ -3466,7 +4702,13 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
         fallbacks,
         // A reasoning-class primary (screen-led ask, or picked in Settings) thinks for several seconds before
         // its first visible token; the 3.5 s cut-off would abort it on every ask and silently hand over.
-        firstTokenTimeoutMs: provider === 'nvidia' && isReasoningNvidiaModel(askModel) ? 20000 : 3500,
+        // Follow-ups are text-only and should fail over quickly to Groq instead of waiting out a 20s think.
+        firstTokenTimeoutMs:
+          followUpOwnsTurn
+            ? 4000
+            : provider === 'nvidia' && isReasoningNvidiaModel(askModel)
+              ? 20000
+              : 3500,
         onAttempt: (metadata) => {
           activeStreamProvider = metadata.provider
           if (metadata.fallbackUsed) {
@@ -3486,8 +4728,18 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
           `[ai-perf] first-token=${firstTokenAt - askStartedAt}ms provider-wait=${firstTokenAt - requestStartedAt}ms active-provider=${activeStreamProvider}`,
         )
       }
-      fullText += token
-      tokenBatcher.push(token)
+      // A reasoning model may stream its chain of thought inline (<think>…</think>) before the answer: the panel
+      // shows the answer only (Natively's StreamingReasoningFilter).
+      const visible = reasoningFilter.feed(token)
+      if (visible) {
+        fullText += visible
+        tokenBatcher.push(visible)
+      }
+    }
+    const reasoningTail = reasoningFilter.finish()
+    if (reasoningTail && !abortController.signal.aborted) {
+      fullText += reasoningTail
+      tokenBatcher.push(reasoningTail)
     }
     tokenBatcher.flush()
     if (firstTokenAt) {
@@ -3498,6 +4750,46 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     if (!abortController.signal.aborted) {
       askCompleted = true
       lastResponse = fullText
+      try {
+        recordAskUsage(store, {
+          provider: streamFinishMeta?.provider || activeStreamProvider || provider,
+          model: streamFinishMeta?.model || askModel,
+          hasVision,
+        })
+      } catch {}
+      // Remember this exchange (RAM only) so a follow-up can refer to it. Empty or refusal-like replies are not kept.
+      if (!looksLikeNonAnswer(fullText)) {
+        const looksCoding =
+          promotedScreenCodingTurn ||
+          routeDecision?.plan?.answerType === 'coding_question_answer' ||
+          followUp?.kind === 'coding' ||
+          followUp?.forbidProfileContext === true ||
+          looksLikeCodingAnswer(fullText)
+        conversationMemory.record({
+          sessionId: conversationSessionId,
+          userMessage: followUp?.turn
+            ? `${followUp.turn.userMessage} (follow-up: ${followUpText})`
+            : screenLed
+              ? describeScreenTurnQuestion(currentQuestion || userQ, fullText)
+              : currentQuestion || userQ || 'Assist',
+          assistantAnswer: fullText,
+          mode: effectiveAnswerContract || '',
+          answerType: followUp?.resolvedAnswerType || routeDecision?.plan?.answerType || '',
+          looksLikeCodingAnswer: looksCoding,
+          codingFormat: appliedCodingFormat || undefined,
+          timestamp: Date.now(),
+          contextSourcesUsed: contextSourcesFromRoute(routeDecision),
+        })
+        if (looksCoding) {
+          codingConversationState.recordCodingTurn(conversationSessionId, {
+            userMessage: currentQuestion || userQ || followUpText,
+            assistantAnswer: fullText,
+            isContinuation: followUpOwnsTurn,
+            explicitContract: followUp?.explicitCodingContract,
+            timestamp: Date.now(),
+          })
+        }
+      }
       // Align with 2026.11.01.03.01: watermarked turns drop only speech through the Ask
       // snapshot; screen-only / preserveTranscript turns keep later speech for the next Ask.
       if (_askMeta?.preserveTranscript === true) {
@@ -3522,8 +4814,17 @@ async function handleAskAI(userQuestion, audioTranscript, _askMeta = {}) {
     else sendToAiEventTarget('ai-error', formatUserFacingChatError(err))
   } finally {
     llmResponseInFlight = false
-    if (currentAbortController === abortController) currentAbortController = null
+    askRequestState.clearIfCurrent(askSource, abortController)
     sendToAiEventTarget('ai-thinking', false)
+    try {
+      if (_askMeta?.auto === true && askCompleted) {
+        const answered = String(_askMeta?.detectedQuestion || userQuestion || '').trim()
+        if (answered) simpleAutoAnswer.markAnswered(answered)
+      }
+      simpleAutoAnswer.onEngineIdle()
+    } catch (_) {
+      /* Auto Answer idle wake is best-effort */
+    }
   }
   return { ok: askCompleted }
 }
@@ -3641,19 +4942,39 @@ function toggleMousePassthrough() {
 function setupHotkeys() {
   hotkeys.register('toggleOverlay', toggleOverlay)
   hotkeys.register('hideOverlay', hideOverlay)
-  hotkeys.register('askAI', async () => {
+  // Ctrl+Enter = process queue / ask (no live capture). Pair with Ctrl+H.
+  hotkeys.register('askAI', () => {
     if (!isSessionActive()) return
-    pendingAskVisionB64 = null
-    try {
-      pendingAskVisionB64 = await screenCapture.captureScreenForVision({ bypassCaptureCooldown: true })
-    } catch (e) {
-      console.warn('[vision] hotkey pre-capture failed:', e?.message || e)
-    }
+    askRequestState.clearPendingVision()
     sendToOverlay('trigger-ask-ai')
   })
-  hotkeys.register('askAINoScreen', () => {
+  // Ctrl+Shift+Enter = capture the full screen and pass it straight into the ask.
+  // It does not join the Ctrl+H queue and does not show "N screenshots attached".
+  hotkeys.register('askAINoScreen', async () => {
     if (!isSessionActive()) return
-    sendToOverlay('trigger-ask-ai-no-screen')
+    // Same capture session as Ctrl+H / Ctrl+Shift+H: one at a time, side windows out of the picture.
+    const session = await withCaptureSession(async () => {
+      askRequestState.clearPendingVision()
+      try {
+        sendScreenshotCapturePhase('capturing')
+        let shot
+        await withOverlayExcludedFromScreenCapture(async () => {
+          shot = await screenshotQueue.captureDirectAskFrame()
+        })
+        if (!shot?.visionB64) throw new Error('Screenshot failed')
+        askRequestState.setPendingVision(shot.visionB64, shot.preview)
+        return true
+      } catch (e) {
+        console.warn('[capture-full-and-ask] failed:', e?.message || e)
+        sendToOverlay('screenshot:error', { error: e?.message || 'Screenshot failed' })
+        askRequestState.clearPendingVision()
+        return false
+      } finally {
+        sendScreenshotCapturePhase('idle')
+      }
+    })
+    if (session.busy || !session.value) return
+    sendToOverlay('trigger-ask-ai', { directCapture: true })
   })
   hotkeys.register('followUp', () => {
     if (!isSessionActive()) return
@@ -3662,6 +4983,7 @@ function setupHotkeys() {
   hotkeys.register('clearChat', () => {
     sendToOverlay('clear-conversation')
     lastResponse = ''
+    conversationMemory.clearSession('overlay')
   })
   hotkeys.register('toggleSession', () => (sessionActive ? stopSession() : requestSessionStart()))
   hotkeys.register('moveUp', () => moveOverlay(0, -40))
@@ -3676,6 +4998,14 @@ function setupHotkeys() {
     if (!overlayVisible) return
     sendToOverlay('scroll', 1)
   })
+  hotkeys.register('scrollCodeLeft', () => {
+    if (!overlayVisible) return
+    sendToOverlay('scroll-code', -1)
+  })
+  hotkeys.register('scrollCodeRight', () => {
+    if (!overlayVisible) return
+    sendToOverlay('scroll-code', 1)
+  })
   hotkeys.register('settings', createSettingsWindow)
   hotkeys.register('copyResponse', () => { if (lastResponse) clipboard.writeText(lastResponse) })
   hotkeys.register('focusOverlayInput', () => {
@@ -3687,16 +5017,35 @@ function setupHotkeys() {
   hotkeys.register('captureScreenshot', async () => {
     if (!isSessionActive()) return
     try {
-      let filePath
-      await withOverlayExcludedFromScreenCapture(async () => {
-        filePath = await screenshotQueue.takeScreenshot()
+      const filePath = await captureFullScreenToQueue()
+      if (!filePath) return // a capture was already running
+      await emitScreenshotQueuedToOverlay(filePath, {
+        selective: false,
+        source: screenshotQueue.pathSource(filePath),
       })
-      const preview = await screenshotQueue.getBase64Preview(filePath)
-      sendToOverlay('screenshot:queued', { path: filePath, preview, queueSize: screenshotQueue.getQueue().length })
       console.log('[captureScreenshot] queued:', filePath)
     } catch (e) {
       console.warn('[captureScreenshot] failed:', e?.message || e)
       sendToOverlay('screenshot:error', { error: e?.message || 'Screenshot failed' })
+    }
+  })
+  hotkeys.register('captureSelectiveScreenshot', async () => {
+    if (!isSessionActive()) return
+    try {
+      const filePath = await captureSelectiveRegionToQueue()
+      if (!filePath) return
+      await emitScreenshotQueuedToOverlay(filePath, {
+        selective: path.basename(filePath).startsWith('selective-'),
+      })
+      console.log('[captureSelectiveScreenshot] queued:', filePath)
+    } catch (e) {
+      const msg = e?.message || String(e)
+      if (/cancel/i.test(msg)) {
+        console.log('[captureSelectiveScreenshot] cancelled')
+        return
+      }
+      console.warn('[captureSelectiveScreenshot] failed:', msg)
+      sendToOverlay('screenshot:error', { error: msg || 'Selective screenshot failed' })
     }
   })
   hotkeys.registerAll()
@@ -3787,6 +5136,22 @@ function setupIPC() {
     version: app.getVersion(),
     productName: getBrandName(),
   }))
+  ipcMain.handle('app:check-for-updates', async () => {
+    if (!app.isPackaged) {
+      return {
+        ok: false,
+        dev: true,
+        message: 'Updates are checked automatically in installed builds. Dev runs use your local checkout.',
+      }
+    }
+    try {
+      const { autoUpdater } = require('electron-updater')
+      await autoUpdater.checkForUpdates()
+      return { ok: true, message: 'Checking for updates…' }
+    } catch (e) {
+      return { ok: false, message: e?.message || String(e) }
+    }
+  })
   // ── Dynamic branding ──────────────────────────────────────────────────
   ipcMain.on('branding:get-sync', (event) => {
     event.returnValue = getBrandingSnapshot()
@@ -3846,12 +5211,15 @@ function setupIPC() {
   ipcMain.handle('window:minimize', (e) => {
     windowFromSender(e)?.minimize()
   })
+  // Both return the real state afterwards, so the frame's icon never has to guess.
   ipcMain.handle('window:maximize-toggle', (e) => {
     const win = windowFromSender(e)
-    if (!win) return
+    if (!win) return false
     if (win.isMaximized()) win.unmaximize()
     else win.maximize()
+    return win.isMaximized()
   })
+  ipcMain.handle('window:is-maximized', (e) => !!windowFromSender(e)?.isMaximized())
   ipcMain.handle('window:close', (e) => {
     windowFromSender(e)?.close()
   })
@@ -3894,6 +5262,16 @@ function setupIPC() {
     clipboard.writeText(String(text ?? ''))
     return true
   })
+  ipcMain.handle('retrieval:get-catalog', () => retrievalService.getCatalog())
+  ipcMain.handle('retrieval:get-status', () => retrievalService.getStatus())
+  // A payload may name one catalog model (download / test / remove a model without switching to it); the service
+  // checks the id against its catalog, so a stray string can never reach the file system or the network.
+  const retrievalStageOf = (payload) => (payload?.stage === 'reranker' ? 'reranker' : 'embedding')
+  const retrievalModelOf = (payload) => (typeof payload?.model === 'string' && payload.model.length <= 200 ? payload.model : undefined)
+  ipcMain.handle('retrieval:test', async (_, payload) => retrievalService.test(retrievalStageOf(payload), retrievalModelOf(payload)))
+  ipcMain.handle('retrieval:prepare', (_, payload) => retrievalService.prepare(retrievalStageOf(payload), retrievalModelOf(payload)))
+  ipcMain.handle('retrieval:remove-model', async (_, payload) => retrievalService.removeModel(retrievalStageOf(payload), retrievalModelOf(payload)))
+  ipcMain.handle('retrieval:reindex', () => reindexRetrieval())
   ipcMain.handle('session-transcript-append', (_, segment, capturedAt) => {
     appendSessionTranscriptLine(segment, capturedAt)
     return true
@@ -3923,9 +5301,22 @@ function setupIPC() {
     store.set('longTermMemory', [])
     return { ok: true, keyword: { ok: true } }
   })
-  ipcMain.handle('vector-memory:clear', () => ({ ok: true, skipped: true, removed: 0 }))
-  ipcMain.handle('vector-memory:stats', () => ({ skipped: true, chunks: 0 }))
-  ipcMain.handle('memory:search-past-meetings', async () => ({ hits: [] }))
+  ipcMain.handle('vector-memory:clear', () => vectorMemory.clearAll())
+  ipcMain.handle('vector-memory:stats', () => vectorMemory.stats())
+  ipcMain.handle('memory:search-past-meetings', async (_, query) => {
+    try {
+      if (store.get('doNotSaveMeetingsEnabled') === true) return { hits: [] }
+      if (store.get('globalMeetingSearchEnabled') === false) return { hits: [] }
+      const q = String(query || '').trim()
+      if (!q) return { hits: [] }
+      const sessions = meetingSessions.list()
+      const matches = searchMeetingSessions(sessions, q, { maxResults: 6 })
+      return { hits: toPastMeetingSearchHits(matches, q) }
+    } catch (e) {
+      console.warn('[memory:search-past-meetings]', e?.message || e)
+      return { hits: [], error: String(e?.message || e) }
+    }
+  })
   const profileParseModelMemo = createUnavailableModelMemo()
 
   /** Resume / mode-doc structuring — same 410/404 safety net as Ask + question detect. */
@@ -4181,8 +5572,40 @@ function setupIPC() {
     const result = await generateFollowUpDraft(session, { store, getAiClient })
     return { ok: true, ...result }
   })
+  ipcMain.handle('meeting-sessions:ask', async (_, id, question) => {
+    const session = meetingSessions.get(String(id || ''))
+    if (!session) return { ok: false, error: 'Session not found' }
+    return askAboutMeeting(session, question, { store, getAiClient })
+  })
   ipcMain.handle('meeting-sessions:delete', (_, id) => meetingSessions.remove(id))
   ipcMain.handle('meeting-sessions:clear', () => meetingSessions.clearAll())
+  ipcMain.handle('usage:get', () => getUsageStats(store))
+  ipcMain.handle('usage:clear', () => clearUsageStats(store))
+  ipcMain.handle('diagnostic-report:export', async () => {
+    try {
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        defaultPath: `veilassist_diagnostic_${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (canceled || !filePath) return { ok: false, canceled: true }
+      const report = buildDiagnosticReport({
+        getAll: () => store.getAll(),
+        encryptedKeys: ENCRYPTED_KEYS,
+        appVersion: app.getVersion(),
+        platform: process.platform,
+        arch: process.arch,
+        electronVersion: process.versions.electron,
+        usageStats: getUsageStats(store),
+        meetingCount: meetingSessions.list().length,
+        skillCount: skillsService.list().length,
+      })
+      await fsPromises.writeFile(filePath, JSON.stringify(report, null, 2), 'utf8')
+      return { ok: true, path: filePath }
+    } catch (e) {
+      console.error('[diagnostic-report:export]', e?.message || e)
+      return { ok: false, error: e?.message || String(e) }
+    }
+  })
   ipcMain.handle('launcher:toggle-session', async () => {
     if (sessionActive) await stopSession()
     else requestSessionStart()
@@ -4201,8 +5624,9 @@ function setupIPC() {
     return true
   })
   ipcMain.handle('hindsight-local:status', () => ({
-    running: false,
-    skipped: true,
+    running: localRecallServer.isRunning(),
+    skipped: false,
+    port: 8888,
   }))
   ipcMain.handle('phone-link:status', () => phoneLink.getStatus())
   ipcMain.handle('phone-link:regenerate-token', async () => {
@@ -4217,6 +5641,27 @@ function setupIPC() {
   ipcMain.handle('phone-mirror:status', () => phoneMirror.getStatus())
   ipcMain.handle('phone-mirror:start', async (_, serial) => phoneMirror.start(serial))
   ipcMain.handle('phone-mirror:stop', () => phoneMirror.stop())
+  ipcMain.handle('phone-mirror:queue-screenshot', async () => {
+    try {
+      const prevView = screenshotQueue.getView()
+      screenshotQueue.setView('extra')
+      const b64 = await phoneMirror.captureScreenshotBase64()
+      screenshotQueue.setView(prevView)
+      if (!b64) {
+        return { ok: false, error: 'Phone mirror is not running or capture failed' }
+      }
+      const buf = Buffer.from(b64, 'base64')
+      const filePath = await screenshotQueue.addExternalImage(buf, 'png', { namePrefix: 'phone-' })
+      await emitScreenshotQueuedToOverlay(filePath, { source: 'phone' })
+      return {
+        ok: true,
+        path: filePath,
+        queueSize: screenshotQueue.getExtraQueue().length,
+      }
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) }
+    }
+  })
   ipcMain.handle('skills:list', () => skillsService.list())
   ipcMain.handle('skills:get', (_, slug) => skillsService.get(String(slug || '')))
   ipcMain.handle('skills:save', (_, slug, patch) => skillsService.save(String(slug || ''), patch || {}))
@@ -4264,9 +5709,97 @@ function setupIPC() {
       return { ok: false, error: e?.message || String(e) }
     }
   })
-  ipcMain.handle('delete-all-data-relaunch', () => {
-    store.clear()
-    hotkeys.registerAll()
+  // ---- Connectors ----
+  // Inputs are checked here (type and size) before they reach the service. A send names a saved meeting by id and
+  // the recap is built from OUR copy of that meeting, so the window can never supply the content that leaves the PC.
+  const connectorIdOf = (v) => (typeof v === 'string' && v.length <= 32 ? v : '')
+  const connectorFieldsOf = (v) => {
+    const out = {}
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const [k, val] of Object.entries(v).slice(0, 10)) {
+        if (typeof val === 'string' && k.length <= 40 && val.length <= 4096) out[k] = val
+      }
+    }
+    return out
+  }
+  ipcMain.handle('connectors:get-catalog', () => connectorsService.getCatalog())
+  ipcMain.handle('connectors:get-status', () => ({ connectors: connectorsService.getStatus(), gmail: googleGmail.getStatus() }))
+  ipcMain.handle('connectors:save', (_, p) => connectorsService.save(connectorIdOf(p?.id), connectorFieldsOf(p?.fields)))
+  ipcMain.handle('connectors:remove', (_, p) => connectorsService.remove(connectorIdOf(p?.id)))
+  ipcMain.handle('connectors:test', (_, p) => connectorsService.test(connectorIdOf(p?.id)))
+  ipcMain.handle('connectors:send', async (_, p) => {
+    const session = meetingSessions.get(typeof p?.sessionId === 'string' ? p.sessionId : '')
+    if (!session) return { ok: false, error: 'That meeting could not be found.' }
+    return connectorsService.send(connectorIdOf(p?.id), {
+      session,
+      recipientEmails: Array.isArray(p?.recipientEmails) ? p.recipientEmails.filter((x) => typeof x === 'string').slice(0, 50) : [],
+      includeTranscript: p?.includeTranscript === true,
+    })
+  })
+  // Automatic sending rules. The rules service validates and normalises every rule itself.
+  ipcMain.handle('connectors:rules:list', () => connectorRules.list())
+  ipcMain.handle('connectors:rules:save', (_, p) => connectorRules.save(p && typeof p.rule === 'object' && p.rule && !Array.isArray(p.rule) ? p.rule : {}))
+  ipcMain.handle('connectors:rules:remove', (_, p) => connectorRules.remove(typeof p?.id === 'string' && p.id.length <= 80 ? p.id : ''))
+  ipcMain.handle('connectors:rules:set-paused', (_, p) => connectorRules.setPaused(p?.paused === true))
+  ipcMain.handle('connectors:rules:clear-log', () => connectorRules.clearLog())
+  ipcMain.handle('gmail:get-status', () => googleGmail.getStatus())
+  ipcMain.handle('gmail:connect', async () => {
+    try {
+      return { ok: true, ...(await googleGmail.connect()) }
+    } catch (e) {
+      return { ok: false, error: e instanceof GmailAuthError ? e.message : 'Google sign-in failed. Try again.' }
+    }
+  })
+  ipcMain.handle('gmail:cancel-connect', () => googleGmail.cancel())
+  ipcMain.handle('gmail:disconnect', () => googleGmail.disconnect())
+  // Delete all my data: sign Gmail out with Google, erase the settings store (which holds every key, token, profile
+  // and saved recap), drop the in-memory copies, remove the personal folders in userData, then restart.
+  // Downloaded model files (userData/models, transformers-cache) are kept: large downloads with no personal data.
+  // Each step is isolated so one failure never stops the rest; only a failed store wipe aborts the restart.
+  ipcMain.handle('delete-all-data-relaunch', async () => {
+    const { wipePersonalFolders, PERSONAL_FOLDERS } = require('../lib/dataWipe.cjs')
+    try {
+      googleGmail.cancel()
+      // Revoke the Gmail grant BEFORE the tokens are erased. disconnect() drops them locally first and never throws;
+      // the wait is capped so being offline cannot hold up the restart.
+      await Promise.race([googleGmail.disconnect(), new Promise((resolve) => setTimeout(resolve, 5000))])
+    } catch (e) {
+      console.warn('[delete-data] gmail disconnect:', e?.message || e)
+    }
+    let storeCleared = true
+    try {
+      store.clear()
+    } catch (e) {
+      storeCleared = false
+      console.error('[delete-data] store clear:', e?.message || e)
+    }
+    const dropMemory = [
+      () => conversationMemory.clearAll(),
+      () => sessionMemory.wipe(),
+      () => profileContextCache.clear(),
+      () => retrievalService.clearCaches?.(),
+      () => invalidateBrandDataUrlCache(),
+    ]
+    for (const step of dropMemory) {
+      try {
+        step()
+      } catch (e) {
+        console.warn('[delete-data] memory step:', e?.message || e)
+      }
+    }
+    try {
+      await screenshotQueue.clearQueue()
+    } catch (e) {
+      console.warn('[delete-data] screenshot queue:', e?.message || e)
+    }
+    const wiped = wipePersonalFolders({ userDataPath: app.getPath('userData'), folders: PERSONAL_FOLDERS })
+    if (wiped.failed.length) console.warn('[delete-data] folders not removed:', JSON.stringify(wiped.failed))
+    if (!storeCleared) throw new Error('Your saved settings could not be erased. Nothing was restarted.')
+    try {
+      hotkeys.registerAll()
+    } catch (e) {
+      console.warn('[delete-data] hotkeys:', e?.message || e)
+    }
     app.relaunch()
     app.exit(0)
     return true
@@ -4278,21 +5811,17 @@ function setupIPC() {
         filters: [{ name: 'JSON', extensions: ['json'] }],
       })
       if (canceled || !filePath) return { ok: false, canceled: true }
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        systemPrompt: store.get('systemPrompt'),
-        knowledgeBase: store.get('knowledgeBase'),
-        contextPrompts: store.get('contextPrompts'),
-        activeContextPromptId: store.get('activeContextPromptId'),
-        contextPromptHistory: store.get('contextPromptHistory'),
-        contextIndexMeta: store.get('contextIndexMeta'),
-        resumeContext: store.get('resumeContext'),
-        jdContext: store.get('jdContext'),
-        resumeSourceName: store.get('resumeSourceName'),
-        meetingSessions: store.get('meetingSessions'),
-        consentRecord: store.get('consentRecord'),
-        consent_v1: store.get('consent_v1'),
-      }
+      // Profile data and non-secret preferences only (lib/dataExport.cjs lists them by name). The encrypted keys are
+      // removed here before the builder ever sees them, and the builder drops secret-looking names again.
+      const payload = require('../lib/dataExport.cjs').buildUserDataExport({
+        getAll: () => {
+          const all = store.getAll()
+          for (const k of ENCRYPTED_KEYS) delete all[k]
+          return all
+        },
+        encryptedKeys: ENCRYPTED_KEYS,
+        appVersion: app.getVersion(),
+      })
       await fsPromises.writeFile(filePath, JSON.stringify(payload, null, 2), 'utf8')
       return { ok: true, path: filePath }
     } catch (e) {
@@ -4311,9 +5840,23 @@ function setupIPC() {
   ipcMain.handle('set-store', (_, key, value) => {
     let stored = value
     if (key === 'assistAutoTrigger') {
-      // Auto-answer removed — keep store false and ignore enable attempts.
-      store.set('assistAutoTrigger', false)
-      sendToOverlay('overlay-display-update', { assistAutoTrigger: false })
+      const v = value === true
+      store.set('assistAutoTrigger', v)
+      sendToOverlay('overlay-display-update', { assistAutoTrigger: v })
+      return true
+    }
+    if (key === 'protectShortcutsEnabled') {
+      const v = value !== false
+      store.set('protectShortcutsEnabled', v)
+      try {
+        hotkeys.registerAll()
+      } catch (_) {}
+      return true
+    }
+    if (key === 'ambientChatEnabled') {
+      const v = value === true
+      store.set('ambientChatEnabled', v)
+      sendToOverlay('overlay-display-update', { ambientChatEnabled: v })
       return true
     }
     if (key === 'answerStyle') {
@@ -4382,12 +5925,13 @@ function setupIPC() {
       return true
     }
     if (key === 'overlayAnswerAutoScroll') {
-      store.set('overlayAnswerAutoScroll', false)
-      sendToOverlay('overlay-display-update', { overlayAnswerAutoScroll: false })
+      const v = value === true
+      store.set('overlayAnswerAutoScroll', v)
+      sendToOverlay('overlay-display-update', { overlayAnswerAutoScroll: v })
       return true
     }
     if (key === 'overlayAnswerView') {
-      const v = value === 'history' ? 'history' : 'latest'
+      const v = value === 'latest' ? 'latest' : 'history'
       store.set('overlayAnswerView', v)
       sendToOverlay('overlay-display-update', { overlayAnswerView: v })
       return true
@@ -4420,7 +5964,24 @@ function setupIPC() {
       return true
     }
     if (key === 'hindsightAutoStartEnabled') {
-      store.set('hindsightAutoStartEnabled', false)
+      store.set('hindsightAutoStartEnabled', value === true)
+      if (value === true) {
+        void localRecallServer.start().catch((error) => {
+          console.warn('[recall] local gateway did not start:', error?.message || error)
+        })
+      } else {
+        localRecallServer.stop()
+      }
+      return true
+    }
+    if (key === 'processDisguiseMode') {
+      const mode = normalizeDisguiseMode(value)
+      store.set('processDisguiseMode', mode)
+      const applied = syncProcessDisguise(mode)
+      try {
+        sendToSettingsWindow('disguise-changed', applied)
+        sendToOverlay('disguise-changed', applied)
+      } catch (_) {}
       return true
     }
     if (key === 'phoneLinkEnabled') {
@@ -4434,12 +5995,12 @@ function setupIPC() {
       return true
     }
     if (key === 'referenceVectorIndexEnabled') {
-      store.set('referenceVectorIndexEnabled', false)
+      store.set('referenceVectorIndexEnabled', value === true)
       profileContextCache.clear()
       return true
     }
     if (key === 'vectorMemoryEnabled') {
-      store.set('vectorMemoryEnabled', false)
+      store.set('vectorMemoryEnabled', value !== false)
       return true
     }
     if (key === 'openAtLogin') {
@@ -4459,9 +6020,15 @@ function setupIPC() {
       return true
     }
     if (key === 'overlayAnswerPinToTop') {
-      const v = value !== false
+      const v = value === true
       store.set('overlayAnswerPinToTop', v)
       sendToOverlay('overlay-display-update', { overlayAnswerPinToTop: v })
+      return true
+    }
+    if (key === 'keepOverlaySize') {
+      const v = value !== false
+      store.set('keepOverlaySize', v)
+      sendToOverlay('overlay-display-update', { keepOverlaySize: v })
       return true
     }
     if (key === 'overlayTranscriptAutoScroll') {
@@ -4588,6 +6155,15 @@ function setupIPC() {
       return true
     }
     store.set(key, stored)
+    if (RETRIEVAL_SETTING_KEYS.has(key)) {
+      profileContextCache.clear()
+      scheduleRetrievalReindex()
+    }
+    if (key === 'sttResponsiveness') {
+      // Local STT and the overlay pick this up for the next sentence; Deepgram uses it for its next connection.
+      const profile = setSttResponsiveness(stored)
+      sendToOverlay('overlay-display-update', { sttResponsiveness: profile.id })
+    }
     if (key === 'uiAccentTheme') {
       sendToOverlay('ui-accent-update', stored)
       sendToSettingsWindow('ui-accent-update', stored)
@@ -4704,18 +6280,14 @@ function setupIPC() {
       return { ok: false, error: e?.message || String(e) }
     }
   })
-  /** Local STT language from settings (en | hi | en_hi_hinglish). */
-  function getLocalSttLanguage() {
-    const raw = store.get('micListenLanguage')
-    return raw === 'hi' || raw === 'en_hi_hinglish' ? raw : 'en'
-  }
   localStt.setWhisperGateEnabled(() => store.get('localMoonshineWhisperGate') === true)
   localStt.setModelPreferenceGetter(() => store.get('localSttModelPreference') || 'auto')
   localStt.setTranscriptCallback((evt) => {
+    if (evt?.text) sttStallWatchdog.noteTranscript(evt.channel)
     sendToOverlay('local-stt:transcript', evt)
     if (evt?.isFinal && evt?.text && sessionRecorder.isActive()) {
-      const tag = evt.channel === 'sys' ? 'Participant' : 'Me'
-      appendSessionTranscriptLine(`${tag}: ${String(evt.text).trim()}`, evt.capturedAt)
+      const { speaker } = speakerFromCapture({ channel: evt.channel, speakerIndex: evt.speaker })
+      appendSessionTranscriptLine(`${speaker}: ${String(evt.text).trim()}`, evt.capturedAt)
     }
   })
   ipcMain.handle('local-stt:prepare', async () => {
@@ -4740,6 +6312,9 @@ function setupIPC() {
   })
   ipcMain.handle('local-stt:stream-start', async () => {
     try {
+      speechEdgeTracker.reset()
+      audioLevelMeter.reset()
+      sttStallWatchdog.start()
       const result = await localStt.startListening(getLocalSttLanguage())
       return { ok: true, ...result }
     } catch (e) {
@@ -4749,6 +6324,9 @@ function setupIPC() {
   })
   ipcMain.handle('local-stt:start', async () => {
     try {
+      speechEdgeTracker.reset()
+      audioLevelMeter.reset()
+      sttStallWatchdog.start()
       const result = await localStt.startListening(getLocalSttLanguage())
       return { ok: true, ...result }
     } catch (e) {
@@ -4756,14 +6334,26 @@ function setupIPC() {
       return { ok: false, error: e?.message || String(e) }
     }
   })
+  ipcMain.handle('local-stt:stream-stop', () => {
+    localStt.stopListening()
+    sttStallWatchdog.stop()
+    return { ok: true }
+  })
+  ipcMain.handle('local-stt:stop', () => {
+    localStt.stopListening()
+    sttStallWatchdog.stop()
+    speechEdgeTracker.reset()
+    return { ok: true }
+  })
   ipcMain.on('local-stt:write-chunk', (_, payload) => {
     try {
       const channel = payload?.channel === 'sys' ? 'sys' : 'mic'
       const pcm = payload?.pcm
       if (!pcm) return
       const sampleRate = Number(payload?.sampleRate) || 48000
-      perfMarks.count('local-stt-write-chunk', `ch=${channel} bytes=${pcm.byteLength || 0}`)
-      localStt.writeChunk(channel, pcm, sampleRate)
+      const gated = gateSttPcm(channel, pcm, sampleRate)
+      perfMarks.count('local-stt-write-chunk', `ch=${channel} bytes=${gated.byteLength || 0}`)
+      localStt.writeChunk(channel, gated, sampleRate)
     } catch (e) {
       console.warn('[local-stt:write-chunk]', e?.message || e)
     }
@@ -4771,6 +6361,7 @@ function setupIPC() {
   ipcMain.on('local-stt:speech-ended', (_, payload) => {
     try {
       const channel = payload?.channel === 'sys' ? 'sys' : 'mic'
+      noteSpeechEdge(channel, false)
       localStt.notifySpeechEnded(channel)
     } catch (e) {
       console.warn('[local-stt:speech-ended]', e?.message || e)
@@ -4791,17 +6382,9 @@ function setupIPC() {
       return { ok: false, error: e?.message || String(e) }
     }
   })
-  ipcMain.handle('local-stt:stream-stop', () => {
-    localStt.stopListening()
-    return { ok: true }
-  })
-  ipcMain.handle('local-stt:stop', () => {
-    localStt.stopListening()
-    return { ok: true }
-  })
   ipcMain.handle('local-stt:status', () => localStt.getStatus())
   ipcMain.handle('local-stt:model-info', () => {
-    const { resolveLocalModel, MOONSHINE_BASE, MOONSHINE_TINY, WHISPER_TINY } = require('../lib/localStt/modelConfig')
+    const { resolveLocalModel, buildModelCatalog } = require('../lib/localStt/modelConfig')
     const lang = getLocalSttLanguage()
     const preference = store.get('localSttModelPreference') || 'auto'
     const spec = resolveLocalModel(lang, preference)
@@ -4811,21 +6394,36 @@ function setupIPC() {
       preference,
       spec,
       status,
-      catalog: [
-        { id: 'auto', label: 'Auto (language-based)', modelId: resolveLocalModel(lang, 'auto').modelId },
-        { id: 'moonshine-base', label: 'Moonshine Base (English)', modelId: MOONSHINE_BASE },
-        { id: 'moonshine-tiny', label: 'Moonshine Tiny (fastest)', modelId: MOONSHINE_TINY },
-        { id: 'whisper-tiny', label: 'Whisper Tiny (Hindi/Hinglish)', modelId: WHISPER_TINY },
-      ],
+      catalog: buildModelCatalog(lang),
     }
   })
 
   streamingStt.setStoreGetter((k) => store.get(k))
   streamingStt.setTranscriptCallback((evt) => {
-    sendToOverlay('streaming-stt:transcript', evt)
+    if (evt?.text) sttStallWatchdog.noteTranscript(evt.channel)
+    let payload = evt
+    // Providers without word-level diarize (Parakeet, ElevenLabs, …): when Speaker labels
+    // is on, bump Speaker N on the system channel after a long gap between finals.
+    if (
+      evt?.isFinal &&
+      evt?.text &&
+      evt.speaker == null &&
+      store.get('speakerDiarizationEnabled') === true
+    ) {
+      const prov = store.get('sttProvider') || ''
+      if (!canProviderDiarize(prov)) {
+        const gap = gapSpeakerTracker.noteFinal(evt.channel, true)
+        if (gap.speakerIndex != null) payload = { ...evt, speaker: gap.speakerIndex }
+      }
+    }
+    sendToOverlay('streaming-stt:transcript', payload)
   })
   ipcMain.handle('streaming-stt:start', async () => {
     try {
+      speechEdgeTracker.reset()
+      audioLevelMeter.reset()
+      gapSpeakerTracker.reset()
+      sttStallWatchdog.start()
       const prov = store.get('sttProvider') || 'groq'
       if (!streamingStt.isStreamingProvider(prov)) {
         return { ok: false, error: 'Streaming STT not configured for this provider' }
@@ -4842,8 +6440,9 @@ function setupIPC() {
       const pcm = payload?.pcm
       if (!pcm) return
       const sampleRate = Number(payload?.sampleRate) || 48000
-      perfMarks.count('streaming-stt-write-chunk', `ch=${channel} bytes=${pcm.byteLength || 0}`)
-      void streamingStt.writeChunk(channel, pcm, sampleRate)
+      const gated = gateSttPcm(channel, pcm, sampleRate)
+      perfMarks.count('streaming-stt-write-chunk', `ch=${channel} bytes=${gated.byteLength || 0}`)
+      void streamingStt.writeChunk(channel, gated, sampleRate)
     } catch (e) {
       console.warn('[streaming-stt:write-chunk]', e?.message || e)
     }
@@ -4851,17 +6450,53 @@ function setupIPC() {
   ipcMain.on('streaming-stt:speech-ended', (_, payload) => {
     try {
       const channel = payload?.channel === 'sys' ? 'sys' : 'mic'
+      noteSpeechEdge(channel, false)
       streamingStt.notifySpeechEnded(channel)
     } catch (e) {
       console.warn('[streaming-stt:speech-ended]', e?.message || e)
     }
   })
+  ipcMain.on('speech-edge:note', (_, payload) => {
+    try {
+      if (store.get('assistAutoTrigger') === true && payload && typeof payload === 'object') {
+        const ch = payload.channel === 'user' || payload.channel === 'mic' ? 'user' : 'interviewer'
+        if (ch === 'interviewer') {
+          if (payload.speaking === true) simpleAutoAnswer.onLocalSpeechStart()
+          else if (payload.speaking === false) {
+            // Local STT transcribes a segment after it ends, whatever cloud provider id is still stored.
+            const sttId =
+              store.get('sttMode') === 'cloud'
+                ? String(store.get('sttProvider') || store.get('transcriptionProvider') || 'unknown')
+                : 'local-whisper'
+            simpleAutoAnswer.onLocalSpeechEnd(sttId)
+          }
+        }
+      }
+    } catch (_) {
+      /* speech-edge hints are best-effort */
+    }
+    try {
+      const channel = payload?.channel === 'sys' ? 'sys' : 'mic'
+      noteSpeechEdge(channel, payload?.speaking !== false, Number(payload?.atMs) || Date.now())
+    } catch (e) {
+      console.warn('[speech-edge:note]', e?.message || e)
+    }
+  })
+  ipcMain.handle('transcription:set-paused', (_, paused) => {
+    const changed = transcriptionPause.setPaused(!!paused)
+    sendToOverlay('transcription-paused', { paused: transcriptionPause.isPaused() })
+    return { ok: true, paused: transcriptionPause.isPaused(), changed }
+  })
+  ipcMain.handle('transcription:get-paused', () => ({ paused: transcriptionPause.isPaused() }))
+  ipcMain.handle('speech-edge:get-state', () => speechEdgeTracker.getState())
   ipcMain.handle('streaming-stt:flush', async (_, payload) => {
     const channel = payload?.channel === 'sys' ? 'sys' : 'mic'
     return streamingStt.flushChannel(channel)
   })
   ipcMain.handle('streaming-stt:stop', () => {
     streamingStt.stopListening()
+    speechEdgeTracker.reset()
+    sttStallWatchdog.stop()
     return { ok: true }
   })
 
@@ -4870,15 +6505,52 @@ function setupIPC() {
     nativeSttProviderIds: NATIVE_STT_PROVIDER_IDS,
   }))
   ipcMain.handle('get-chat-model-catalog', () => require('../lib/chatModelCatalog.json'))
-  ipcMain.handle('abort-ai', () => {
-    if (currentAbortController) {
-      currentAbortController.abort()
-      return { ok: true }
+  ipcMain.handle('abort-ai', (_, meta) => {
+    // Optional source so Overlay Stop does not kill Global Chat (and the reverse).
+    const source = meta && typeof meta === 'object' ? meta.source : null
+    if (source === 'overlay' || source === 'global_chat') {
+      return { ok: askRequestState.abortSource(source) }
     }
-    return { ok: false }
+    const had =
+      !!askRequestState.getController('overlay') || !!askRequestState.getController('global_chat')
+    askRequestState.abortAll()
+    return { ok: had }
+  })
+  // Global Chat "Clear": forget that window's earlier answers (RAM only), so a follow-up cannot refer to a cleared thread.
+  ipcMain.handle('global-chat:clear', () => {
+    askRequestState.abortSource('global_chat')
+    conversationMemory.clearSession('global_chat')
+    return { ok: true }
   })
   ipcMain.handle('ask-ai-with-transcript', (_, q, t, meta) => handleAskAI(q, t, meta))
   ipcMain.handle('detect-question', (_, payload) => handleDetectQuestion(payload))
+  // Auto Answer engine bridge: overlay STT → main SimpleAutoAnswer → overlay Ask.
+  ipcMain.handle('auto-answer:ingest', (_, segment) => {
+    try {
+      if (store.get('assistAutoTrigger') !== true) return { ok: true, skipped: true }
+      simpleAutoAnswer.ingest(segment || {})
+      return { ok: true }
+    } catch (e) {
+      console.warn('[auto-answer:ingest]', e?.message || e)
+      return { ok: false, error: e?.message || String(e) }
+    }
+  })
+  ipcMain.handle('auto-answer:endpoint', () => {
+    try {
+      simpleAutoAnswer.onProviderEndpoint()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) }
+    }
+  })
+  ipcMain.handle('auto-answer:mark-answered', (_, question) => {
+    try {
+      simpleAutoAnswer.markAnswered(question)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) }
+    }
+  })
   ipcMain.handle('session-active', () => sessionActive)
   ipcMain.handle('get-hotkeys', () => hotkeys.resolveHotkeysMap())
   ipcMain.handle('update-hotkey', (_, action, acc) => hotkeys.updateHotkey(action, acc))
@@ -4895,30 +6567,74 @@ function setupIPC() {
     const model = providers.getModelForProvider(prov, (k) => store.get(k))
     return isMultimodalChatModel(prov, model)
   })
-  // ΓöÇΓöÇ Screenshot queue IPC (Natively-style on-demand capture) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  // ΓöÇΓöÇ Screenshot queue IPC (on-demand capture) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
   ipcMain.handle('screenshot:take', async () => {
     try {
-      const filePath = await screenshotQueue.takeScreenshot()
+      // Same session as Ctrl+H: the overlay is not in the picture and a running capture is not raced.
+      const filePath = await captureFullScreenToQueue()
+      if (!filePath) return { ok: false, busy: true }
       const preview = await screenshotQueue.getBase64Preview(filePath)
       return { ok: true, path: filePath, preview, queueSize: screenshotQueue.getQueue().length }
     } catch (e) {
       return { ok: false, error: e?.message || String(e) }
     }
   })
-  ipcMain.handle('screenshot:get-queue', async () => {
-    const paths = screenshotQueue.getQueue()
-    const items = await Promise.all(
-      paths.map(async (p) => {
-        try {
-          const preview = await screenshotQueue.getBase64Preview(p)
-          return { path: p, preview }
-        } catch (_) {
-          return null
-        }
-      })
-    )
-    return items.filter(Boolean)
+  ipcMain.handle('screenshot:take-selective', async () => {
+    try {
+      // Same flow as Ctrl+Shift+H: windows hide, the selector is capture-protected and never takes focus.
+      const filePath = await captureSelectiveRegionToQueue()
+      if (!filePath) return { ok: false, cancelled: true }
+      const preview = await screenshotQueue.getBase64Preview(filePath)
+      return { ok: true, path: filePath, preview, queueSize: screenshotQueue.getQueue().length, selective: true }
+    } catch (e) {
+      if (e?.code === 'cancelled' || /cancel/i.test(e?.message || '')) {
+        return { ok: false, cancelled: true }
+      }
+      return { ok: false, error: e?.message || String(e) }
+    }
   })
+  ipcMain.handle('process-disguise:list', () => listDisguiseModes())
+  ipcMain.handle('process-disguise:get', () => {
+    const mode = normalizeDisguiseMode(store.get('processDisguiseMode'))
+    return {
+      mode,
+      modes: listDisguiseModes(),
+      applied: syncProcessDisguise(mode),
+    }
+  })
+  ipcMain.handle('process-disguise:set', (_, mode) => {
+    const next = normalizeDisguiseMode(mode)
+    store.set('processDisguiseMode', next)
+    const applied = syncProcessDisguise(next)
+    try {
+      sendToSettingsWindow('disguise-changed', applied)
+      sendToOverlay('disguise-changed', applied)
+    } catch (_) {}
+    return { ok: true, ...applied }
+  })
+  ipcMain.handle('screenshot:get-queue', async () => {
+    const mapPaths = async (paths, source) => {
+      const items = await Promise.all(
+        paths.map(async (p) => {
+          try {
+            const preview = await screenshotQueue.getBase64Preview(p)
+            return { path: p, preview, source }
+          } catch (_) {
+            return null
+          }
+        }),
+      )
+      return items.filter(Boolean)
+    }
+    const screen = await mapPaths(screenshotQueue.getQueue(), 'screen')
+    const extra = await mapPaths(screenshotQueue.getExtraQueue(), 'phone')
+    return { screen, extra, items: [...screen, ...extra] }
+  })
+  ipcMain.handle('screenshot:set-view', (_, view) => {
+    screenshotQueue.setView(view)
+    return { ok: true, view: screenshotQueue.getView() }
+  })
+  ipcMain.handle('screenshot:get-view', () => ({ view: screenshotQueue.getView() }))
   ipcMain.handle('screenshot:clear', async () => {
     await screenshotQueue.clearQueue()
     sendToOverlay('screenshot:queue-cleared')
@@ -4976,8 +6692,14 @@ function setupIPC() {
       throw e
     }
   })
-  ipcMain.handle('get-window-bounds', () => overlayWindow ? overlayWindow.getBounds() : store.get('overlayBounds'))
-  ipcMain.handle('save-window-bounds', () => { if (overlayWindow) store.set('overlayBounds', overlayWindow.getBounds()) })
+  // The panel's rectangle (width = its resting width), not the body window's: the window around it is an envelope.
+  ipcMain.handle('get-window-bounds', () => getOverlayPanelBounds())
+  ipcMain.handle('save-window-bounds', () => { if (overlayWindow) store.set('overlayBounds', getOverlayPanelBounds()) })
+  /** Window rectangle + resting width: the renderer works out the panel's screen rectangle from the DOM. */
+  ipcMain.handle('overlay:get-geometry', (event) => {
+    if (!overlayWindow || overlayWindow.isDestroyed() || event.sender !== overlayWindow.webContents) return null
+    return { window: overlayWindow.getBounds(), restWidth: overlayRestWidth }
+  })
   /**
    * Top-center anchored resize. Width changes recenter on the anchor; height-only
    * changes keep the notch at a fixed screen position (standard HUD pattern).
@@ -4988,22 +6710,32 @@ function setupIPC() {
     if (changed && !overlayLiveResizing) requestOverlayHitRegionSync()
     // Return what was actually applied (e.g. height may have been capped to fit
     // the screen) so the renderer's bounds cache never drifts from reality.
-    return overlayWindow.getBounds()
+    return getOverlayPanelBounds()
   })
   ipcMain.handle('set-overlay-position-preset', (_, preset) => {
     const d = getOverlayDisplayBounds()
-    const w = store.get('overlayBounds')?.width || 400
-    const h = store.get('overlayBounds')?.height || 540
     const m = 20
-    const pos = {
-      'Top-Right': { x: d.x + d.width - w - m, y: d.y + m },
-      'Top-Left': { x: d.x + m, y: d.y + m },
-      'Bottom-Right': { x: d.x + d.width - w - m, y: d.y + d.height - h - m },
-      'Bottom-Left': { x: d.x + m, y: d.y + d.height - h - m },
-      'Center-Right': { x: d.x + d.width - w - m, y: d.y + Math.floor((d.height - h) / 2) },
-    }[preset] || { x: d.x + d.width - w - m, y: d.y + Math.floor((d.height - h) / 2) }
-    store.set('overlayBounds', { ...store.get('overlayBounds'), ...pos, width: w, height: h })
-    if (overlayWindow) overlayWindow.setPosition(pos.x, pos.y)
+    // Presets place the whole group: the panel's top sits below the notch, which sits `m` from the screen's edge.
+    const top = m + overlayGeometry.GROUP_TOP
+    const placeFor = (w, h) =>
+      ({
+        'Top-Right': { x: d.x + d.width - w - m, y: d.y + top },
+        'Top-Left': { x: d.x + m, y: d.y + top },
+        'Bottom-Right': { x: d.x + d.width - w - m, y: d.y + d.height - h - m },
+        'Bottom-Left': { x: d.x + m, y: d.y + d.height - h - m },
+        'Center-Right': { x: d.x + d.width - w - m, y: d.y + Math.floor((d.height - h) / 2) },
+      })[preset] || { x: d.x + d.width - w - m, y: d.y + Math.floor((d.height - h) / 2) }
+    const saved = store.get('overlayBounds') || {}
+    const w = saved.width || 400
+    const h = saved.height || 540
+    // What is saved is placed for the saved size (it is what the overlay opens at next time).
+    store.set('overlayBounds', { ...saved, ...placeFor(w, h), width: w, height: h })
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      // The panel is placed by its resting width and by the window's real height.
+      const live = overlayWindow.getBounds()
+      const pos = placeFor(overlayRestWidth, live.height)
+      placeOverlayPanel({ x: pos.x, y: pos.y, width: overlayRestWidth, height: live.height })
+    }
   })
   ipcMain.on('overlay-resize-start', (event) => {
     if (!overlayWindow || overlayWindow.isDestroyed()) return
@@ -5020,13 +6752,75 @@ function setupIPC() {
     if (!overlayWindow || overlayWindow.isDestroyed()) return
     if (event.sender != null && event.sender !== overlayWindow.webContents) return
     overlayLiveResizing = false
-    const b = overlayWindow.getBounds()
-    syncOverlayAnchorFromBounds(b)
+    syncOverlayAnchorFromBounds(overlayWindow.getBounds())
+    const b = getOverlayPanelBounds()
     store.set('overlayBounds', b)
     // Keep an open Settings window's Width/Height fields in step with a drag-resize (expanded size only).
     if (b.height > 48) sendToSettingsWindow('overlay-display-update', { overlayBounds: { width: b.width, height: b.height } })
     resumeOverlayCaptureAfterInteraction()
     requestOverlayHitRegionSync()
+  })
+  // ── Notch + width button windows (lib/overlayAux.cjs) ─────────────────────────────────────────────────────────────
+  const auxRoleOf = (event) => {
+    try {
+      return overlayAux ? overlayAux.roleOf(BrowserWindow.fromWebContents(event.sender)) : null
+    } catch (_) {
+      return null
+    }
+  }
+  /** The panel is shown or folded away: its window goes visible/invisible and click-through, and the button follows. */
+  const onOverlayBodyOpenChanged = () => {
+    if (!overlayWindow || overlayWindow.isDestroyed()) return
+    if (overlayVisible) overlayWindow.setOpacity(overlayBodyOpacity())
+    syncOverlayMouseCapture()
+    overlayAux?.sync()
+  }
+  // The panel's page says what it shows (session on, panel open/folded, width button wanted/wide, panel's right edge).
+  ipcMain.on('overlay-ui-state', (event, state) => {
+    if (!overlayWindow || overlayWindow.isDestroyed() || !overlayAux) return
+    if (event.sender !== overlayWindow.webContents) return
+    const wasOpen = isOverlayBodyOpen()
+    overlayAux.setUiState(state)
+    if (wasOpen !== isOverlayBodyOpen()) onOverlayBodyOpenChanged()
+  })
+  // A button in the notch or the width window: only the two panel-owned actions are forwarded to the panel's page.
+  // (Settings, Quit and the listen switch use their own channels, which any window may send.)
+  ipcMain.on('overlay-ui-action', (event, action) => {
+    if (!auxRoleOf(event)) return
+    const type = String(action?.type || '')
+    if (type !== 'toggle-panel' && type !== 'toggle-width') return
+    sendToOverlay('overlay-ui-action', { type })
+  })
+  ipcMain.handle('overlay-aux:get-state', (event) => (auxRoleOf(event) ? overlayAux.snapshot() : null))
+  ipcMain.on('overlay-aux:pill-size', (event, size) => {
+    if (auxRoleOf(event) !== 'pill') return
+    overlayAux.setPillSize(size)
+  })
+  // Dragging the group by the notch: pointer deltas in, window moves out (see lib/overlayAux.cjs dragEvent).
+  ipcMain.on('overlay-aux:drag', (event, msg) => {
+    if (auxRoleOf(event) !== 'pill' || !overlayWindow || overlayWindow.isDestroyed()) return
+    const phase = String(msg?.phase || '')
+    if (phase === 'start') suspendOverlayCaptureForInteraction()
+    overlayAux.dragEvent(
+      { phase, dx: msg?.dx, dy: msg?.dy },
+      {
+        clamp: (next) => {
+          const panel = overlayGeometry.panelRectFromWindow(next, overlayRestWidth)
+          const wa = getDisplayBoundsNear(panel.x + panel.width / 2, panel.y)
+          return overlayGeometry.windowRectFromPanel(overlayGeometry.clampPanelToWorkArea(panel, wa))
+        },
+        // The anchor follows the group while it is dragged: a resize the panel asks for mid-drag must land where the
+        // group is now, not where the drag started.
+        size: () => overlayNominalSize,
+        onMove: () => syncOverlayAnchorFromBounds(overlayWindow.getBounds()),
+        onEnd: () => {
+          syncOverlayAnchorFromBounds(overlayWindow.getBounds())
+          saveOverlayPosition()
+          resumeOverlayCaptureAfterInteraction()
+          requestOverlayHitRegionSync()
+        },
+      },
+    )
   })
   ipcMain.on('overlay-hide', hideOverlay)
   ipcMain.on('app-quit', quitApplication)
@@ -5036,7 +6830,8 @@ function setupIPC() {
     const clamped = clampOverlayOpacity(o)
     savedOpacity = clamped
     store.set('overlayOpacity', clamped)
-    if (overlayWindow && overlayVisible && !overlayWindow.isDestroyed()) overlayWindow.setOpacity(clamped)
+    if (overlayWindow && overlayVisible && !overlayWindow.isDestroyed()) overlayWindow.setOpacity(overlayBodyOpacity())
+    overlayAux?.sync()
     sendToOverlay('overlay-display-update', { overlayOpacity: clamped })
   })
 
@@ -5049,7 +6844,8 @@ function setupIPC() {
         store.set('overlayOpacity', o)
         savedOpacity = o
         if (overlayWindow && !overlayWindow.isDestroyed()) {
-          if (overlayVisible) overlayWindow.setOpacity(o)
+          if (overlayVisible) overlayWindow.setOpacity(overlayBodyOpacity())
+          overlayAux?.sync()
         }
         sendToOverlay('overlay-display-update', { overlayOpacity: o })
       }
@@ -5086,17 +6882,29 @@ function setupIPC() {
         sendToOverlay('overlay-display-update', { overlayLiveTranscriptEnabled: v })
       }
       if (opts.overlayAnswerPinToTop != null) {
-        const v = opts.overlayAnswerPinToTop !== false
+        const v = opts.overlayAnswerPinToTop === true
         store.set('overlayAnswerPinToTop', v)
         sendToOverlay('overlay-display-update', { overlayAnswerPinToTop: v })
       }
+      if (opts.keepOverlaySize != null) {
+        const v = opts.keepOverlaySize !== false
+        store.set('keepOverlaySize', v)
+        sendToOverlay('overlay-display-update', { keepOverlaySize: v })
+      }
       if (opts.overlayAnswerAutoScroll != null) {
-        store.set('overlayAnswerAutoScroll', false)
-        sendToOverlay('overlay-display-update', { overlayAnswerAutoScroll: false })
+        const v = opts.overlayAnswerAutoScroll === true
+        store.set('overlayAnswerAutoScroll', v)
+        sendToOverlay('overlay-display-update', { overlayAnswerAutoScroll: v })
       }
       if (opts.assistAutoTrigger != null) {
-        store.set('assistAutoTrigger', false)
-        sendToOverlay('overlay-display-update', { assistAutoTrigger: false })
+        const v = opts.assistAutoTrigger === true
+        store.set('assistAutoTrigger', v)
+        sendToOverlay('overlay-display-update', { assistAutoTrigger: v })
+      }
+      if (opts.ambientChatEnabled != null) {
+        const v = opts.ambientChatEnabled === true
+        store.set('ambientChatEnabled', v)
+        sendToOverlay('overlay-display-update', { ambientChatEnabled: v })
       }
       if (opts.questionDetection) {
         const v = normalizeQuestionDetection(opts.questionDetection)
@@ -5132,8 +6940,8 @@ function setupIPC() {
       }
       if (typeof opts.width === 'number' || typeof opts.height === 'number') {
         const prev = store.get('overlayBounds') || {}
-        // The overlay never shows an expanded panel shorter than 280px (renderer: notch + gap + 220 + 8), so a
-        // smaller number would be accepted here and silently ignored there.
+        // Saved height is the growth cap (settings will not store one under 280). The live window
+        // follows content and may be shorter until an answer needs the room.
         const w = typeof opts.width === 'number'
           ? Math.min(860, Math.max(280, Math.round(opts.width)))
           : (prev.width || 400)
@@ -5143,10 +6951,11 @@ function setupIPC() {
         // Merge into the freshly read bounds: x/y stay whatever the window really is now.
         store.set('overlayBounds', { ...prev, width: w, height: h })
         if (overlayWindow && !overlayWindow.isDestroyed()) {
-          const curH = overlayWindow.getSize()[1]
-          // Collapsed notch (~43px window) — only change width so we don't pop the panel open.
-          // applyOverlayResize keeps the notch anchored and the window on the screen it is on.
-          applyOverlayResize(w, curH <= 48 ? curH : h)
+          // applyOverlayResize keeps the panel anchored and the window on the screen it is on.
+          applyOverlayResize(w, h)
+          // The resize re-centres the panel on its anchor, so the saved x/y (from before) are now stale: without this
+          // the overlay reopens at the old spot after a restart, shifted and clamped onto the screen.
+          saveOverlayPosition()
           requestOverlayHitRegionSync()
         }
         sendToOverlay('overlay-display-update', { width: w, height: h })
@@ -5163,6 +6972,7 @@ function setupIPC() {
     }
   })
   ipcMain.on('complete-onboarding', () => {
+    markFirstRunOpacityCurrent()
     store.set('hasCompletedOnboarding', true)
     if (!appCoreStarted) finalizeBootstrap()
     if (onboardingWindow && !onboardingWindow.isDestroyed()) {
@@ -5174,6 +6984,14 @@ function setupIPC() {
   })
 }
 
+/**
+ * A first run has no pre-2026-11 opacity to convert. initApp's migration treats "onboarding done" as "existing user",
+ * and complete-onboarding sets that flag right before it bootstraps, so without this a brand-new user's 0.5 default was
+ * squared into 0.3: a near-invisible overlay. Call it BEFORE the onboarding flag is stored.
+ */
+function markFirstRunOpacityCurrent() {
+  if (!hasCompletedOnboardingFlag()) store.set('overlayOpacityMigrated', true)
+}
 async function initApp() {
   debugLog.installConsoleTap()
   try {
@@ -5204,6 +7022,12 @@ async function initApp() {
     // A flag saved by an earlier build that still had the Diagnostics toggle: clear it so it can't linger.
     store.set('verboseDebugLogging', false)
   }
+  setSttResponsiveness(store.get('sttResponsiveness'))
+  // Load the on-device retrieval model in the background so the first Ask does not wait for it.
+  if (store.get('retrievalEnabled') === true) {
+    void retrievalService.prepare?.('embedding')
+    if (store.get('rerankerProvider') === 'onnx') void retrievalService.prepare?.('reranker')
+  }
   applyOpenAtLoginSetting(store.get('openAtLogin') === true)
   screenCapture.setOverlayCaptureWrapper(withOverlayExcludedFromScreenCapture)
   const { session } = require('electron')
@@ -5229,6 +7053,11 @@ async function initApp() {
   seedOverlayPositionIfNeeded()
   setupTray()
   applyRuntimeBranding()
+  try {
+    cropperWindowHelper.preload()
+  } catch (e) {
+    console.warn('[cropper] preload failed:', e?.message || e)
+  }
   setupHotkeys()
   if (shouldUseBackgroundProcessGrouping()) {
     ensureBackgroundOwnerWindow()
@@ -5245,6 +7074,10 @@ async function initApp() {
     lastResponse = ''
   })
   createOverlayWindow()
+  // Disguise must run after windows exist so setTitle / setAppDetails stick.
+  try {
+    syncProcessDisguise(store.get('processDisguiseMode'))
+  } catch (_) {}
   showOverlay()
   void syncPhoneLinkAutoStart()
   applyTaskbarVisibility()
@@ -5286,7 +7119,10 @@ async function initApp() {
     applyContentProtectionAllWindows()
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       if (overlayVisible) presentOverlayWindow({ inactive: true })
-      else overlayWindow.setOpacity(0)
+      else {
+        overlayWindow.setOpacity(0)
+        overlayAux?.sync()
+      }
       syncOverlayMouseCapture()
     }
     applyTaskbarVisibility()
@@ -5352,14 +7188,10 @@ function setupAutoUpdater() {
   updateCheckKickoffTimer = setTimeout(check, 6000)
 
   autoUpdater.on('update-available', (info) => {
-    try {
-      new Notification({
-        title: `${getBrandName()} Update`,
-        body: `Version ${info.version} is downloading in the background…`,
-      }).show()
-    } catch (e) {
-      console.warn('[autoUpdater] notification failed:', e?.message || e)
-    }
+    showDesktopNotification({
+      title: `${getBrandName()} Update`,
+      body: `Version ${info.version} is downloading in the background…`,
+    })
   })
 
   autoUpdater.on('update-downloaded', (info) => {

@@ -12,12 +12,15 @@ import AboutSettingsPanel from './AboutSettingsPanel'
 // Heavier pages load on first visit so the window's initial chunk stays small (they used to sit in the
 // lazy Advance chunk). AI Provider / Audio / Overlay were part of it.
 const AiProviderPanel = lazy(() => import('./AiProviderPanel'))
+const RetrievalSettingsPanel = lazy(() => import('./RetrievalSettingsPanel'))
+const IntelligenceSettingsPanel = lazy(() => import('./IntelligenceSettingsPanel'))
 const SpeechSettingsPanel = lazy(() => import('./SpeechSettingsPanel'))
 const OverlaySettingsPanel = lazy(() => import('./OverlaySettingsPanel'))
 const KeybindsSettingsPanel = lazy(() => import('./KeybindsSettingsPanel'))
 const HelpSettingsPanel = lazy(() => import('./HelpSettingsPanel'))
 const PhoneLinkSettingsPanel = lazy(() => import('./PhoneLinkSettingsPanel'))
 const MeetingsSettingsPanel = lazy(() => import('./MeetingsSettingsPanel'))
+const ConnectorsSettingsPanel = lazy(() => import('./ConnectorsSettingsPanel'))
 
 function TabFallback() {
   return (
@@ -63,6 +66,44 @@ function renderTab(props) {
           onTestConnection={props.onTestConnection}
           showSetupBanner={props.showSetupBanner}
           onLaunchFromSetup={props.onLaunchFromSetup}
+        />
+      </Suspense>
+    )
+  }
+
+  if (activeTab === 'retrieval') {
+    return (
+      <Suspense fallback={<TabFallback />}>
+        <RetrievalSettingsPanel
+          snap={props.snap}
+          keySetMap={props.keySetMap}
+          onSaveKey={props.onSaveKey}
+          onClearKey={props.onClearKey}
+          onRetrievalChange={props.onRetrievalChange}
+          onSelectTab={props.onSelectTab}
+        />
+      </Suspense>
+    )
+  }
+
+  if (activeTab === 'intelligence') {
+    return (
+      <Suspense fallback={<TabFallback />}>
+        <IntelligenceSettingsPanel
+          snap={props.snap}
+          onPatchSnap={props.onPatchSnap}
+          onSave={props.onSave}
+          intelligenceFlags={props.intelligenceFlags}
+          advancedGroupOrder={props.advancedGroupOrder}
+          coreFlagKeys={props.coreFlagKeys}
+          hindsightApiUrl={props.hindsightApiUrl}
+          onHindsightApiUrlChange={props.onHindsightApiUrlChange}
+          onHindsightApiUrlBlur={props.onHindsightApiUrlBlur}
+          hindsightApiKey={props.hindsightApiKey}
+          onHindsightApiKeyChange={props.onHindsightApiKeyChange}
+          onSaveHindsightApiKey={props.onSaveHindsightApiKey}
+          hindsightKeySaved={props.hindsightKeySaved}
+          onHindsightAutoStartChange={props.onHindsightAutoStartChange}
         />
       </Suspense>
     )
@@ -120,6 +161,24 @@ function renderTab(props) {
         uiColorSchemeUi={props.uiColorSchemeUi}
         onUiColorSchemeChange={props.onUiColorSchemeChange}
         hotkeysMap={props.hotkeysMap}
+        hideFromCaptureEnabled={props.stealthModeUi}
+        onHideFromCaptureChange={props.onStealthModeChange}
+        processDisguiseMode={props.processDisguiseMode}
+        onProcessDisguiseModeChange={props.onProcessDisguiseModeChange}
+        doNotSaveMeetingsEnabled={props.doNotSaveMeetingsEnabled}
+        onDoNotSaveMeetingsChange={props.onDoNotSaveMeetingsChange}
+        protectShortcutsEnabled={props.protectShortcutsEnabled}
+        onProtectShortcutsChange={props.onProtectShortcutsChange}
+        assistAutoTriggerUi={props.assistAutoTriggerUi}
+        onAssistAutoTriggerChange={props.onAssistAutoTriggerChange}
+        ambientChatEnabled={props.ambientChatEnabled}
+        onAmbientChatChange={props.onAmbientChatChange}
+        questionDetectionUi={props.questionDetectionUi}
+        onQuestionDetectionChange={props.onQuestionDetectionChange}
+        questionDetectionEngineUi={props.questionDetectionEngineUi}
+        onQuestionDetectionEngineChange={props.onQuestionDetectionEngineChange}
+        appVersion={props.appVersion}
+        onCheckForUpdates={props.onCheckForUpdates}
       />
     )
   }
@@ -146,6 +205,8 @@ function renderTab(props) {
           overlayAnswerViewUi={props.overlayAnswerViewUi}
           onAnswerViewChange={props.onAnswerViewChange}
           overlayAnswerPinToTopUi={props.overlayAnswerPinToTopUi}
+          keepOverlaySizeUi={props.keepOverlaySizeUi}
+          onKeepOverlaySizeChange={props.onKeepOverlaySizeChange}
           onAnswerPinToTopChange={props.onAnswerPinToTopChange}
           overlayW={props.overlayW}
           overlayH={props.overlayH}
@@ -209,7 +270,16 @@ function renderTab(props) {
           onMeetingSessionsChange={props.onMeetingSessionsChange}
           followUpDraftEnabled={props.followUpDraftEnabled}
           onFollowUpDraftEnabledChange={props.onFollowUpDraftEnabledChange}
+          onSelectTab={props.onSelectTab}
         />
+      </Suspense>
+    )
+  }
+
+  if (activeTab === 'connectors') {
+    return (
+      <Suspense fallback={<TabFallback />}>
+        <ConnectorsSettingsPanel onSelectTab={props.onSelectTab} modes={props.profilePanel?.contextPrompts} />
       </Suspense>
     )
   }
@@ -240,6 +310,8 @@ function renderTab(props) {
         onStealthModeChange={props.onStealthModeChange}
         doNotSaveMeetingsEnabled={props.doNotSaveMeetingsEnabled}
         onDoNotSaveMeetingsChange={props.onDoNotSaveMeetingsChange}
+        processDisguiseMode={props.processDisguiseMode}
+        onProcessDisguiseModeChange={props.onProcessDisguiseModeChange}
       />
     )
   }

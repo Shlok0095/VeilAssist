@@ -23,6 +23,8 @@ const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\
 const app = read('renderer', 'overlay', 'App.jsx')
 const panel = read('renderer', 'overlay', 'components', 'ResponsePanel.jsx')
 const input = read('renderer', 'overlay', 'components', 'InputBar.jsx')
+const modelPicker = read('renderer', 'overlay', 'components', 'OverlayModelPicker.jsx')
+const screenshotQueue = read('lib', 'screenshotQueue.js')
 const css = read('renderer', 'overlay', 'index.css')
 const caption = read('renderer', 'overlay', 'components', 'RollingTranscript.jsx')
 const search = read('renderer', 'overlay', 'components', 'PastMeetingSearch.jsx')
@@ -49,7 +51,8 @@ function slice(src, startMarker, endMarker) {
 const handleAsk = slice(app, 'const handleAsk = useCallback(', 'handleAskRef.current = handleAsk')
 
 test('O1 handleAsk returns false on every up-front rejection and true once started', () => {
-  assert.match(handleAsk, /if \(opts\.auto === true\) return false/)
+  // Auto Answer is on-demand: an automatic ask is accepted only while the setting is on, and says so with false otherwise.
+  assert.match(handleAsk, /if \(isAuto\) \{\n\s+if \(!assistAutoTriggerRef\.current\) return false/)
   assert.match(handleAsk, /BLOCKED: response in-flight'\)\n\s+return false/)
   assert.match(handleAsk, /BLOCKED: already processing'\)\n\s+return false/)
   assert.match(handleAsk, /if \(isProcessingAskRef\.current\) return false/)
@@ -85,7 +88,7 @@ test('O1 a rejected ask is announced to assistive tech without removing the text
 })
 
 test('O8 the disabled input explains itself instead of saying "type here"', () => {
-  assert.match(input, /sessionOn \? 'type here' : 'Start listening to ask a question'/)
+  assert.match(input, /sessionOn \? 'Type a question or click Speak' : 'Start listening to ask a question'/)
 })
 
 // ── O2: resize handle cannot get stuck ──────────────────────────────────────────────────────────────────
@@ -203,8 +206,32 @@ test('O6 idle empty-state animation no longer animates box-shadow (compositor-on
   const kf = slice(css, '@keyframes crystalEmptyBreathe', '.crystal-empty-icon-ring {')
   assert.ok(!/box-shadow/.test(kf), 'keyframes must not animate box-shadow')
   assert.match(kf, /opacity/)
-  assert.match(css, /\.crystal-empty-icon-ring::after\s*\{[^}]*animation: crystalEmptyBreathe[^}]*infinite/)
+  // Finite on purpose: an infinite loop kept the GPU at ~27% for the whole meeting (any running animation = a full-window present per frame in Electron).
+  assert.match(css, /\.crystal-empty-icon-ring::after\s*\{[^}]*animation: crystalEmptyBreathe 3\.2s ease-in-out 3;/)
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\n\s*\.crystal-empty-icon-ring::after \{ animation: none !important; \}/)
+})
+
+test('O10 nothing that can sit on screen while idle animates forever (every frame of a running animation is a full-window present)', () => {
+  // Every infinite animation in the overlay stylesheet, with its selector.
+  const infinite = []
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/animation:[^;]*infinite/.test(m[2])) infinite.push(m[1].trim().split('\n').pop().trim())
+  }
+  // Allowed: only mounted while an answer is being worked on (ComposingShell / StreamingAnswerPreview: the working dot,
+  // the spinner, the stream caret, the "Thinking" shimmer in the still-empty answer row) or while a queued screenshot
+  // thumbnail is loading.
+  const allowed = [/^\.crystal-status-dot\b/, /^\.crystal-generating-spinner\b/, /^\.crystal-stream-text\b/, /^\.crystal-thinking-label\b/, /overlay-queue-thumb-placeholder/]
+  const offenders = infinite.filter((sel) => !allowed.some((a) => a.test(sel)))
+  // The classes that are visible for a whole meeting must never be in the list.
+  for (const idle of ['.crystal-caption-phase-dot', '.crystal-capture-dot-sys-active', '.crystal-capture-dot-mic-active', '.crystal-empty-icon-ring']) {
+    assert.ok(!infinite.some((sel) => sel.includes(idle)), `${idle} must pulse a finite number of times`)
+  }
+  assert.deepEqual(offenders, [], `unexpected infinite animation(s): ${offenders.join(' | ')}`)
+  assert.match(css, /\.crystal-caption-phase-dot \{[^}]*animation: crystalListeningPulse 1\.6s ease-in-out 3;/)
+  assert.match(css, /\.crystal-capture-dot-sys-active \{[^}]*animation: crystalListeningPulse 1\.8s ease-in-out 3;/)
+  assert.match(css, /\.crystal-capture-dot-mic-active \{[^}]*animation: crystalListeningPulse 1\.8s ease-in-out 3;/)
+  // a phase change remounts the caption row so the dot pulses again
+  for (const k of ['phase-transcribing', 'phase-speech', 'phase-listening']) assert.match(app, new RegExp(`key="${k}"`))
 })
 
 test('O5 the empty state explains what to do', () => {
@@ -231,6 +258,20 @@ test('O7 live captions are not announced; answers are announced once, when added
 test('O9 caption bar renders only the tail of the rolling transcript', () => {
   assert.match(caption, /const CAPTION_TAIL_CHARS = 400/)
   assert.match(caption, /fullText\.slice\(-CAPTION_TAIL_CHARS\)/)
+})
+
+test('O14 overlay composer exposes grouped model picker wired to store + catalog', () => {
+  assert.match(input, /OverlayModelPicker/)
+  assert.match(modelPicker, /get-chat-model-catalog/)
+  assert.match(modelPicker, /get-provider-metadata/)
+  assert.match(modelPicker, /set-store.*modelField|row\.modelField/)
+  assert.match(modelPicker, /open-settings.*tab: 'ai'/)
+})
+
+test('O14 full-screen queue capture retries thumbnail sizes (DXGI fallback ladder)', () => {
+  assert.match(screenshotQueue, /captureFullScreenNativeImage/)
+  assert.match(screenshotQueue, /QUEUE_THUMB_SIZES/)
+  assert.match(screenshotQueue, /1280, height: 720/)
 })
 
 test('O13 past-meeting search says "No matches" only after a search ran, and reports failures', () => {

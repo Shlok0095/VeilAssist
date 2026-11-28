@@ -116,7 +116,9 @@ check('settings, detector, and answer path use the saved window', () => {
   assert.match(main, /normalizeTranscriptDurationSeconds\(store\.get\('transcriptDurationSeconds'\)\)/)
   assert.match(main, /formatAnsweredQuestionsBlock\(/)
   assert.match(main, /buildAnswerContext\(/)
-  assert.doesNotMatch(main, /longTermMemory\.retain|createLongTermMemoryStore/)
+  assert.match(main, /createLongTermMemoryStore/)
+  const finalizeBlock = main.slice(main.indexOf('async function finalizeMeetingSession'), main.indexOf('async function stopSession'))
+  assert.match(finalizeBlock, /longTermMemory\.retain/)
   assert.doesNotMatch(main, /if \(store\.get\('intelligenceRoutingEnabled'\) === false\) return null/)
   assert.match(general, /Conversation Memory/)
   assert.match(general, /label: '30s'/)
@@ -124,8 +126,8 @@ check('settings, detector, and answer path use the saved window', () => {
   assert.match(app, /transcriptDurationSeconds/)
   assert.match(overlay, /transcriptDurationRef/)
   assert.match(overlay, /answeredQuestions: answeredLedgerRef\.current\.list\(\)/)
-  assert.doesNotMatch(advance, /title="Intelligence"|IntelligenceSettingsPanel/)
-  assert.equal(fs.existsSync(path.join(root, 'renderer', 'settings', 'IntelligenceSettingsPanel.jsx')), false)
+  assert.match(advance, /IntelligenceSettingsPanel/)
+  assert.equal(fs.existsSync(path.join(root, 'renderer', 'settings', 'IntelligenceSettingsPanel.jsx')), true)
 })
 
 if (process.exitCode) {

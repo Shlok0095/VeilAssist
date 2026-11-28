@@ -63,8 +63,8 @@ async function main() {
   const useElectron = process.argv.includes('--electron')
   const apiKey = await getApiKey(useElectron)
   if (!apiKey) {
-    console.error('Set NVIDIA_API_KEY, pass key as argv[2], or use --electron with saved key.')
-    process.exitCode = 2
+    console.log('SKIPPED: set NVIDIA_API_KEY, pass the key as argv[2], or use --electron with a saved key to run this live check')
+    process.exitCode = 0
     return
   }
 

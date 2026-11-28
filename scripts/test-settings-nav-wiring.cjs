@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Settings nav + panel wiring after the Stage 3 IA change:
- *   Setup: Profile, AI Provider, Audio | Preferences: General, Overlay, Shortcuts |
- *   Meetings & devices: Meetings, Phone | Privacy & data: Privacy | Support: Help, About
+ *   Setup: Profile, AI Provider, Retrieval, Audio | Preferences: General, Overlay, Shortcuts |
+ *   Meetings & devices: Meetings, Connectors, Companion | Privacy & data: Privacy | Support: Help, About
  * (the Advance accordion was promoted to real tabs; legacy ids and `section` deep links still resolve).
  * Usage: node scripts/test-settings-nav-wiring.cjs
  */
@@ -39,7 +39,7 @@ const meetingsSrc = read('renderer/settings/MeetingsSettingsPanel.jsx')
 const appSrc = read('renderer/settings/App.jsx')
 
 const tabIds = [...tabsSrc.matchAll(/id: '([^']+)'/g)].map((m) => m[1])
-const expectedTabs = ['profile', 'ai', 'audio', 'display', 'overlay', 'keybinds', 'meetings', 'phone', 'privacy', 'help', 'about']
+const expectedTabs = ['profile', 'ai', 'retrieval', 'intelligence', 'audio', 'display', 'overlay', 'keybinds', 'meetings', 'connectors', 'phone', 'privacy', 'help', 'about']
 if (JSON.stringify(tabIds) === JSON.stringify(expectedTabs)) {
   pass('SETTINGS_TABS order', tabIds.join(', '))
 } else {
@@ -47,7 +47,7 @@ if (JSON.stringify(tabIds) === JSON.stringify(expectedTabs)) {
 }
 
 const groups = [...tabsSrc.matchAll(/group: '([^']+)'/g)].map((m) => m[1])
-const expectedGroups = ['Setup', 'Setup', 'Setup', 'Preferences', 'Preferences', 'Preferences', 'Meetings & devices', 'Meetings & devices', 'Privacy & data', 'Support', 'Support']
+const expectedGroups = ['Setup', 'Setup', 'Setup', 'Setup', 'Setup', 'Preferences', 'Preferences', 'Preferences', 'Meetings & devices', 'Meetings & devices', 'Meetings & devices', 'Privacy & data', 'Support', 'Support']
 if (JSON.stringify(groups) === JSON.stringify(expectedGroups)) {
   pass('nav groups', [...new Set(groups)].join(' | '))
 } else {
@@ -55,10 +55,16 @@ if (JSON.stringify(groups) === JSON.stringify(expectedGroups)) {
 }
 
 const profileIdx = tabIds.indexOf('profile')
-if (profileIdx >= 0 && tabIds[profileIdx + 1] === 'ai' && tabIds[profileIdx + 2] === 'audio') {
-  pass('AI Provider and Audio follow Profile (Setup)')
+if (
+  profileIdx >= 0 &&
+  tabIds[profileIdx + 1] === 'ai' &&
+  tabIds[profileIdx + 2] === 'retrieval' &&
+  tabIds[profileIdx + 3] === 'intelligence' &&
+  tabIds[profileIdx + 4] === 'audio'
+) {
+  pass('AI Provider, Retrieval, Intelligence and Audio follow Profile (Setup)')
 } else {
-  fail('AI Provider and Audio should follow Profile')
+  fail('AI Provider, Retrieval, Intelligence and Audio should follow Profile')
 }
 if (tabIds.indexOf('display') === tabIds.indexOf('audio') + 1 && tabIds.indexOf('overlay') === tabIds.indexOf('display') + 1) {
   pass('General then Overlay open the Preferences group')
@@ -66,15 +72,15 @@ if (tabIds.indexOf('display') === tabIds.indexOf('audio') + 1 && tabIds.indexOf(
   fail('General then Overlay should open Preferences')
 }
 
-for (const label of ['Profile', 'AI Provider', 'Audio', 'General', 'Overlay', 'Shortcuts', 'Meetings', 'Phone', 'Privacy', 'Help', 'About']) {
+for (const label of ['Profile', 'AI Providers', 'Retrieval', 'Intelligence', 'Audio', 'General', 'Overlay', 'Keybinds', 'Calendar', 'Connectors', 'Companion', 'Privacy', 'Setup & Help', 'About']) {
   if (tabsSrc.includes(`label: '${label}'`)) pass(`nav label: ${label}`)
   else fail(`nav label missing: ${label}`)
 }
 
-if (!tabsSrc.includes("label: 'Calendar'") && !tabsSrc.includes("label: 'AI Providers'") && !tabsSrc.includes("label: 'Advance'")) {
-  pass('no top-level Calendar, AI Providers or Advance tabs')
+if (!tabsSrc.includes("label: 'Advance'")) {
+  pass('no legacy Advance top-level tab')
 } else {
-  fail('old top-level tabs still in nav')
+  fail('old Advance tab still in nav')
 }
 
 if (tabsSrc.includes('LEGACY_PROFILE_TAB_IDS') && tabsSrc.includes('LEGACY_ADVANCE_TAB_IDS') && navSrc.includes("from './settingsTabs.js'")) {
@@ -101,11 +107,14 @@ if (
 const routes = [
   ['profile', 'ProfileSettingsPanel'],
   ['ai', 'AiProviderPanel'],
+  ['retrieval', 'RetrievalSettingsPanel'],
+  ['intelligence', 'IntelligenceSettingsPanel'],
   ['audio', 'SpeechSettingsPanel'],
   ['display', 'DisplaySettingsPanel'],
   ['overlay', 'OverlaySettingsPanel'],
   ['keybinds', 'KeybindsSettingsPanel'],
   ['meetings', 'MeetingsSettingsPanel'],
+  ['connectors', 'ConnectorsSettingsPanel'],
   ['phone', 'PhoneLinkSettingsPanel'],
   ['privacy', 'PrivacySettingsPanel'],
   ['help', 'HelpSettingsPanel'],
@@ -122,16 +131,27 @@ if (!tabSrc.includes('AdvanceSettingsPanel') && !tabSrc.includes("activeTab === 
   fail('SettingsTabContent still mounts Advance')
 }
 
-if (profileSrc.includes('InterviewResumesSection') && profileSrc.includes('mode-interview') && !profileSrc.includes('SkillsSettingsPanel')) {
-  pass('Profile tab contains modes and interview resumes')
+if (
+  profileSrc.includes('InterviewResumesSection') &&
+  profileSrc.includes('mode-interview') &&
+  profileSrc.includes('SkillsSettingsPanel') &&
+  profileSrc.includes('PersonalBackgroundSection')
+) {
+  pass('Profile tab contains modes, interview resumes, personal background and skills')
 } else {
-  fail('Profile tab missing interview resumes, or still mounts the skills panel')
+  fail('Profile tab missing interview resumes, personal background, or skills')
 }
 
-if (!tabSrc.includes('ProfileModesPanel') && !tabSrc.includes('SkillsSettingsPanel') && !tabSrc.includes('IntelligenceSettingsPanel')) {
-  pass('tab router does not include profile internals, skills or Intelligence')
+if (!tabSrc.includes('ProfileModesPanel') && !tabSrc.includes('SkillsSettingsPanel')) {
+  pass('tab router does not include profile internals or skills panels')
 } else {
-  fail('tab router contains profile/skills/Intelligence')
+  fail('tab router contains profile/skills internals')
+}
+
+if (tabSrc.includes("activeTab === 'intelligence'") && tabSrc.includes('IntelligenceSettingsPanel')) {
+  pass('Intelligence is a top-level Settings tab')
+} else {
+  fail('Intelligence tab missing from SettingsTabContent')
 }
 
 if (displaySrc.includes('Conversation Memory') && displaySrc.includes('ariaLabel="Conversation Memory"')) {
@@ -178,15 +198,20 @@ if (cssSrc.includes('.settings-scroll-outer') && cssSrc.includes('overflow-y: au
 if (
   displaySrc.includes('title="Answers"') &&
   displaySrc.includes('Answer structure') &&
-  displaySrc.includes('CheckmarkSelect') &&
-  displaySrc.includes('title="App"') &&
+  displaySrc.includes('Auto Answer (BETA)') &&
+  displaySrc.includes('Protect ') &&
+  displaySrc.includes('Ambient AI Chat') &&
   displaySrc.includes('label="Theme"') &&
+  displaySrc.includes('Show advanced settings') &&
+  displaySrc.includes('DisguiseTilePicker') &&
+  displaySrc.includes('Do not save meetings') &&
   !displaySrc.includes('Overlay look') &&
-  !displaySrc.includes('Window opacity')
+  !displaySrc.includes('Window opacity') &&
+  /assistAutoTriggerUi/.test(displaySrc)
 ) {
-  pass('General has App / Answers with checkmark dropdowns, and no overlay look block')
+  pass('General matches reference trim (Protect / Auto Answer / Ambient + advanced Disguise; Answers collapsible)')
 } else {
-  fail('General layout: expected App + Answers only (overlay look moved to Overlay)')
+  fail('General layout: reference-style surface toggles + advanced Disguise (overlay look stays in Overlay)')
 }
 
 if (
@@ -224,6 +249,18 @@ if (appSrc.includes("setActiveTab('ai')") && !appSrc.includes("setActiveTab('adv
   pass('first-run opens the AI Provider tab (API setup)')
 } else {
   fail('first-run should open AI Provider')
+}
+
+if (tabIds.indexOf('connectors') === tabIds.indexOf('meetings') + 1 && tabIds.indexOf('phone') === tabIds.indexOf('connectors') + 1) {
+  pass('Connectors sits right after Meetings, in the same group, before Companion')
+  } else {
+  fail('Connectors should follow Meetings and precede Companion')
+  }
+const iconsSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'settings', 'tabIcons.js'), 'utf8')
+if (tabsSrc.includes("integrations: 'connectors'") && /connectors:\s*RiPlugLine/.test(iconsSrc) && /\bRiPlugLine,/.test(iconsSrc) && /from '\.\/tabIcons\.js'/.test(navSrc)) {
+  pass('the "integrations" alias resolves to Connectors and the tab has a nav icon')
+} else {
+  fail('Connectors alias or nav icon missing')
 }
 
 const failed = results.filter((r) => !r.ok)

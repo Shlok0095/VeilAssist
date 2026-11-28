@@ -1,6 +1,6 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
 // Tap processed audio → Int16LE PCM at native AudioContext rate.
-// Main process resamples to 16 kHz (Natively audioResampler.ts).
+// Main process resamples to 16 kHz.
 
 /**
  * @param {AudioContext} ctx

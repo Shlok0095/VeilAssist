@@ -54,7 +54,7 @@ function loadHotkeys({ storedHotkeys = {} } = {}) {
   return { hk, held }
 }
 
-const SCOPED = ['hideOverlay', 'moveUp', 'moveDown', 'moveLeft', 'moveRight', 'scrollUp', 'scrollDown']
+const SCOPED = ['hideOverlay', 'moveUp', 'moveDown', 'moveLeft', 'moveRight', 'scrollUp', 'scrollDown', 'scrollCodeLeft', 'scrollCodeRight']
 const ALWAYS = ['toggleOverlay', 'askAI', 'askAINoScreen', 'followUp', 'clearChat', 'toggleSession', 'settings', 'copyResponse', 'captureScreenshot', 'focusOverlayInput', 'toggleMousePassthrough']
 
 test('the overlay-only shortcuts are exactly Escape, the four nudge keys and the two scroll keys', () => {

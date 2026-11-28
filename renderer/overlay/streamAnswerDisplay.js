@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VeilAssist. Overlay stream display — Natively companion pattern.
+// Copyright (c) 2026 VeilAssist. Overlay stream display — companion pattern.
 // While tokens arrive: hide markdown syntax, show readable teleprompter text.
 // On commit: ResponsePanel applies full BriefAnswer / markdown layout.
 
@@ -38,7 +38,7 @@ export function stripMarkdownForStreamDisplay(raw) {
 }
 
 /**
- * First non-empty paragraph as takeaway, remainder as body (Natively teleprompter split).
+ * First non-empty paragraph as takeaway, remainder as body (teleprompter split).
  * Accepts text already stripped by `stripMarkdownForStreamDisplay` — pass the raw markdown
  * only if it hasn't been stripped yet elsewhere in the same render.
  * @param {string} stripped

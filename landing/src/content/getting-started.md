@@ -24,7 +24,7 @@ Closing the overlay does **not** quit the app. Right-click the tray icon → **Q
 ## After install
 
 - **Listen** — Mic button or `Ctrl+Shift+\` starts session capture; **Stop** ends it.
-- **Ask AI** — `Ctrl+Enter` with screen, `Ctrl+Shift+Enter` without screen, or type in the input bar.
+- **Ask AI** — `Ctrl+H` queues a screenshot; `Ctrl+Enter` processes the queue / transcript; `Ctrl+Shift+H` or `Ctrl+Shift+Enter` drag-select an area (overlay hides while you select). Or type in the input bar.
 - **Settings** — `Ctrl+Shift+S` — providers, profile, audio, intelligence, keybinds, privacy.
 - **Tray** — Launcher, Global Chat, Phone Mirror, and Quit live in the tray menu.
 

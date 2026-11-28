@@ -7,6 +7,7 @@ import brandLogo from '../shared/brandLogo'
 import SimpleMarkdown from '../shared/SimpleMarkdown'
 import { applyUiAccentTheme, normalizeUiAccentId } from '../shared/uiAccentThemes'
 import { useBrand } from '../shared/branding'
+import { stopAndForgetChat } from './clearChat'
 
 const ipc = createIpcShim()
 
@@ -154,7 +155,10 @@ export default function App() {
           type="button"
           className="gc-clear"
           onClick={() => {
+            // Stop a streaming answer and make the main process forget this thread, not just empty the window.
+            void stopAndForgetChat(ipc, { thinking })
             setMessages([])
+            setThinking(false)
             resetStreamDom()
           }}
         >

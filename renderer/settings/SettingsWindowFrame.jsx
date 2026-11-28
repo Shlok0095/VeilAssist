@@ -1,9 +1,10 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
-// Settings window — Natively-style black professional chrome (overlay unchanged).
+// Settings window — black professional chrome (overlay unchanged).
 
-import React, { useCallback, useState } from 'react'
+import React, { useCallback } from 'react'
 import brandLogo from '../shared/brandLogo'
 import { useBrand } from '../shared/branding'
+import { useWindowMaximized } from '../shared/windowMaximize'
 
 const drag = { WebkitAppRegion: 'drag' }
 const noDrag = { WebkitAppRegion: 'no-drag' }
@@ -31,15 +32,11 @@ function TitleBarButton({ onClick, title, children, danger }) {
 export default function SettingsWindowFrame({ children }) {
   const api = typeof window !== 'undefined' ? window.shadowAPI : null
   const { name } = useBrand()
-  const [maximized, setMaximized] = useState(false)
+  // The icon follows the real window state (read on mount, pushed by main, returned by the toggle).
+  const [maximized, toggleMax] = useWindowMaximized(api)
 
   const minimize = useCallback(() => {
     void api?.invoke('window:minimize')
-  }, [api])
-
-  const toggleMax = useCallback(async () => {
-    await api?.invoke('window:maximize-toggle')
-    setMaximized((m) => !m)
   }, [api])
 
   const close = useCallback(() => {

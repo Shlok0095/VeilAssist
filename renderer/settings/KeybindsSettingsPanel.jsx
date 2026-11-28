@@ -17,7 +17,7 @@ async function setHotkeysSuspended(next) {
 }
 
 /** Nudge + scroll shortcuts — collapsed under More shortcuts. */
-const MORE_SHORTCUT_ACTIONS = new Set(['moveUp', 'moveDown', 'moveLeft', 'moveRight', 'scrollUp', 'scrollDown'])
+const MORE_SHORTCUT_ACTIONS = new Set(['moveUp', 'moveDown', 'moveLeft', 'moveRight', 'scrollUp', 'scrollDown', 'scrollCodeLeft', 'scrollCodeRight'])
 
 const MODIFIER_KEYS = new Set(['Control', 'Alt', 'Shift', 'Meta', 'OS'])
 

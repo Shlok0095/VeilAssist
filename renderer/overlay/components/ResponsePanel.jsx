@@ -1,19 +1,32 @@
 // Copyright (c) 2026 ShadowAssist. All rights reserved.
 // Unauthorized copying or distribution is prohibited.
 
-import React, { useCallback, useEffect, useMemo, useRef, memo, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, memo, useState } from 'react'
 import { SpeakerTranscriptBlock } from '../../shared/SpeakerTranscriptText'
 import { createIpcShim } from '../../shared/ipcShim'
 import { useStreamPreview } from '../streamPreviewStore.js'
+import { isStructuredCodingAnswer } from '../codingAnswerLayout.js'
+import { ScreenshotUsageStrip } from './ScreenshotUsageStrip.jsx'
+import { createInertialScroller } from '../inertialScroll.js'
+import { codeLineNumbers, codeOverflowSides, displayLanguageName } from '../codeBlockView.js'
+import { createFollowController, decideMessagesFollow, CHAT_NOTES } from '../overlayFlow.js'
+import {
+  createRevealState,
+  stepReveal,
+  formatStreamRevealHtml,
+  streamRevealModeFor,
+} from '../streamReveal.js'
+import { snapRevealForCodeStream } from '../streamCodeBlocks.js'
 
 const ipc = createIpcShim()
 
-/** User / heard transcript / assistant replies grouped into exchanges. */
+/** User / heard transcript / assistant replies grouped into exchanges. Hint rows are not part of any exchange. */
 function groupMessagesIntoTurns(list) {
   const turns = []
   let turn = { user: null, heard: null, replies: [], id: 't0' }
   let tid = 0
   for (const m of list) {
+    if (m.role === 'hint') continue
     if (m.role === 'user') {
       if (turn.user != null || turn.heard != null || turn.replies.length > 0) {
         turns.push(turn)
@@ -33,8 +46,8 @@ function groupMessagesIntoTurns(list) {
         turn = { user: null, heard: null, replies: [], id: `t${tid}` }
       }
       turn.heard = m
-    } else if (m.role === 'ai' || m.role === 'error') {
-      // Screen-only asks (Ctrl+Enter) add no user/heard — each answer is its own exchange.
+    } else if (m.role === 'ai' || m.role === 'error' || m.role === 'note') {
+      // Every ask leaves a question card; an answer with no user/heard before it (an auto answer) is its own exchange.
       if (turn.replies.length > 0) {
         turns.push(turn)
         tid += 1
@@ -261,6 +274,9 @@ function takeawayFromText(text) {
 
 /** Split parsed nodes: takeaway + prose + always-visible code + collapsible lists only. */
 function partitionForBrief(nodes, { listFirst = false } = {}) {
+  if (isStructuredCodingAnswer(nodes)) {
+    return { takeaway: '', prose: nodes.slice(), code: [], details: [], ordered: true }
+  }
   let takeaway = ''
   const prose = []
   const code = []
@@ -386,33 +402,63 @@ function CodeBlock({ lang, content, suppressHighlight }) {
     }, 2000)
   }
 
+  // The scrollbar is hidden, so a soft fade on the side that still has code says "there is more": it follows the scroll
+  // position (and the block's width changing as the panel is resized or the answer streams in).
+  const preRef = useRef(null)
+  const [more, setMore] = useState({ left: false, right: false })
+  const measureMore = useCallback(() => {
+    const el = preRef.current
+    if (!el) return
+    const next = codeOverflowSides(el.scrollLeft, el.clientWidth, el.scrollWidth)
+    setMore((prev) => (prev.left === next.left && prev.right === next.right ? prev : next))
+  }, [])
+  useEffect(() => {
+    measureMore()
+    const el = preRef.current
+    if (!el || typeof ResizeObserver !== 'function') return undefined
+    const ro = new ResizeObserver(measureMore)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [measureMore, html, content])
+
+  const lineNumbers = useMemo(() => codeLineNumbers(content), [content])
+
   return (
-    <div className="crystal-code-block my-3 w-full overflow-hidden rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-      <div className="crystal-code-header flex items-center justify-between px-3 py-1.5">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-wider crystal-muted">
-          {normalizeLang(lang) || 'code'}
-        </span>
+    <div className="crystal-code-block group relative my-3 w-full overflow-hidden rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+      {/* Headerless like Natively's code block: the language and Copy ride in one chip that shows on hover / focus. */}
+      <div className="crystal-code-chrome">
+        <span className="font-mono text-[10px] font-medium tracking-wide">{displayLanguageName(lang)}</span>
         <button
           type="button"
           onClick={copy}
-          className={`min-w-[3.25rem] cursor-default text-right text-[10px] font-medium transition-colors crystal-muted hover:text-white/90 ${
-            copied ? 'text-[rgba(200,235,255,0.92)]' : ''
+          aria-label="Copy code"
+          className={`cursor-default text-[10px] font-medium transition-colors hover:text-white ${
+            copied ? 'text-[rgba(200,235,255,0.95)]' : ''
           }`}
         >
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
       <pre
+        ref={preRef}
+        onScroll={measureMore}
+        data-more-left={more.left ? 'true' : undefined}
+        data-more-right={more.right ? 'true' : undefined}
         className="code-scroll-x max-w-full overflow-x-auto p-3 font-mono text-[12.5px] leading-[1.65] crystal-answer-text"
         style={{ tabSize: 2 }}
       >
-        {html ? (
-          <code className="hljs !bg-transparent block text-left" dangerouslySetInnerHTML={{ __html: html }} />
-        ) : (
-          <code className="block whitespace-pre" style={{ color: 'rgba(200,225,240,0.82)' }}>
-            {content}
-          </code>
-        )}
+        <div className="flex min-w-max">
+          <span aria-hidden="true" className="crystal-code-gutter select-none whitespace-pre pr-3 text-right">
+            {lineNumbers}
+          </span>
+          {html ? (
+            <code className="hljs !bg-transparent block text-left" dangerouslySetInnerHTML={{ __html: html }} />
+          ) : (
+            <code className="block whitespace-pre" style={{ color: 'rgba(200,225,240,0.82)' }}>
+              {content}
+            </code>
+          )}
+        </div>
       </pre>
     </div>
   )
@@ -575,6 +621,9 @@ const BriefAnswer = memo(function BriefAnswer({
       /^\s*[-*]\s+/m.test(String(text || '')) ||
       nodes.some((n) => n.type === 'ul' || n.type === 'ol')
     const p = partitionForBrief(nodes, { listFirst: rawListFirst })
+    if (!allowCode && p.ordered) {
+      return { ...p, prose: p.prose.filter((n) => n.type !== 'code') }
+    }
     if (!allowCode && p.code.length > 0) {
       return { ...p, code: [] }
     }
@@ -666,6 +715,16 @@ const BriefAnswer = memo(function BriefAnswer({
   )
 })
 
+/** A quiet note about an answer (or its absence), at footnote size — never in the voice of the answer itself. */
+function ChatNoteLine({ text, ...rest }) {
+  if (!text) return null
+  return (
+    <p className="crystal-chat-note" {...rest}>
+      {text}
+    </p>
+  )
+}
+
 /** Themed error bubble — uses the shared danger token (crystal-error-*) instead of
  *  a plain Tailwind rose palette, so it matches crystal-badge-danger elsewhere. */
 const ErrorBubble = memo(function ErrorBubble({ text, onRetry }) {
@@ -690,11 +749,17 @@ const MessageBubble = memo(function MessageBubble({
   allowCode = false,
   fontSize = 'medium',
   duplicateRepeat = false,
+  aborted = false,
+  superseded = false,
+  sourceBadges = null,
+  usagePreviews = null,
+  attachments = null,
   onRetry,
   animateIn = false,
 }) {
   const isUser = role === 'user'
   const isError = role === 'error'
+
   const nodes = useMemo(
     () => (role === 'ai' ? getCachedParsedMarkdown(messageId, text) : []),
     [role, messageId, text],
@@ -703,12 +768,14 @@ const MessageBubble = memo(function MessageBubble({
   // InterviewMan: panel is markdown. Legacy brief/Takeaway path kept only if forced.
   const isBriefAi = role === 'ai' && answerStyle === 'brief'
 
+  const userHasShots = isUser && Array.isArray(attachments) && attachments.length > 0
+
   return (
     <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div
         className={
           isUser
-            ? `crystal-user-bubble max-w-[88%] rounded-[12px] px-4 py-2.5 text-left font-normal ${streamFontClass(teleprompter, fontSize)}`
+            ? `crystal-user-bubble ${userHasShots ? 'max-w-[min(100%,22rem)]' : 'max-w-[88%]'} rounded-[12px] px-4 py-2.5 text-left font-normal ${streamFontClass(teleprompter, fontSize)}`
             : isError
               ? 'w-full text-left'
               : isBriefAi
@@ -725,6 +792,23 @@ const MessageBubble = memo(function MessageBubble({
                 Same as previous answer
               </p>
             ) : null}
+            {Array.isArray(usagePreviews) && usagePreviews.length > 0 && !teleprompter ? (
+              <div className="mb-2">
+                <ScreenshotUsageStrip previews={usagePreviews} />
+              </div>
+            ) : null}
+            {Array.isArray(sourceBadges) && sourceBadges.length > 0 && !teleprompter ? (
+              <div className="mb-2 flex flex-wrap gap-1.5" aria-label="Answer sources">
+                {sourceBadges.map((badge) => (
+                  <span
+                    key={badge}
+                    className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-zinc-400"
+                  >
+                    {badge}
+                  </span>
+                ))}
+              </div>
+            ) : null}
             {isBriefAi ? (
               <BriefAnswer
                 text={text}
@@ -739,9 +823,28 @@ const MessageBubble = memo(function MessageBubble({
             ) : (
               <MarkdownNodes nodes={allowCode ? nodes : nodes.filter((n) => n.type !== 'code')} />
             )}
+            {aborted && superseded ? (
+              // A new question was sent while this one streamed: it replaced the answer. Quiet footnote, outside the text.
+              <ChatNoteLine text={CHAT_NOTES.superseded} data-answer-superseded="true" />
+            ) : aborted ? (
+              // The answer was cut short with Stop. The label sits outside the answer text, so Copy still copies exactly what was written.
+              <p className="crystal-duplicate-label mt-2 text-[10px] font-semibold uppercase tracking-wider" data-answer-stopped="true">
+                Stopped<span className="sr-only"> before the answer finished</span>
+              </p>
+            ) : null}
           </>
         ) : (
-          <span className="whitespace-pre-wrap text-[1em] leading-[1.45]">{text}</span>
+          <>
+            {isUser && Array.isArray(attachments) && attachments.length > 0 ? (
+              <div className="crystal-user-attachments">
+                <ScreenshotUsageStrip
+                  previews={attachments}
+                  hero={attachments.length === 1}
+                />
+              </div>
+            ) : null}
+            <span className="whitespace-pre-wrap text-[1em] leading-[1.45]">{text}</span>
+          </>
         )}
       </div>
     </div>
@@ -761,12 +864,11 @@ function HeardQuestionBubble({ text }) {
   )
 }
 
-/** IM axj — primary@0.1 pill, 12px spinner, "Generating Answer" 11px/500. */
-function GeneratingAnswerChip({ label = 'Generating Answer' }) {
+/** Natively empty stream row: shimmer "Thinking" inside the answer card (not a Generating chip). */
+function ThinkingLabel() {
   return (
-    <div className="crystal-generating-chip" role="status" aria-live="polite">
-      <span className="crystal-generating-spinner" aria-hidden />
-      <span className="crystal-generating-label">{label}</span>
+    <div className="flex min-h-[24px] items-center py-0.5" role="status" aria-live="polite">
+      <span className="crystal-thinking-label text-[13px]">Thinking</span>
     </div>
   )
 }
@@ -784,197 +886,193 @@ function streamFontClass(_teleprompter, _fontSize) {
   return 'text-[1em] leading-[1.45]'
 }
 
-/** Natively teleprompter: calm shell before first token. */
-function ComposingShell({ onAbort, teleprompter = false, heardText = '' }) {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    const t = window.setTimeout(() => setSlow(true), 2200)
-    return () => clearTimeout(t)
-  }, [])
-
-  const heard = String(heardText || '').trim()
-
+function StreamAbortButton({ onAbort }) {
+  if (!onAbort) return null
   return (
-    <div
-      className={`mx-auto w-full min-h-[4.5rem] px-1 py-2 ${
-        teleprompter ? 'max-w-[46rem]' : 'max-w-[44rem]'
-      }`}
+    <button
+      type="button"
+      onClick={onAbort}
+      className="shrink-0 rounded-lg px-2 py-0.5 text-[10px] crystal-muted hover:text-white/90"
     >
-      {heard && !teleprompter ? (
-        <div className="mb-3">
-          <HeardQuestionBubble text={heard} />
-        </div>
-      ) : null}
-      <div className="flex items-center justify-between gap-3">
-        <GeneratingAnswerChip label={slow ? 'Still composing…' : 'Generating Answer'} />
-        {onAbort ? (
-          <button
-            type="button"
-            onClick={onAbort}
-            className="rounded-lg px-2.5 py-1 text-[10px] font-medium crystal-muted hover:text-white/90"
-          >
-            Stop
-          </button>
-        ) : null}
-      </div>
-    </div>
+      Stop
+    </button>
   )
 }
 
 /**
- * InterviewMan paints gpt_markdown into the helper bubble on every stream event (A.mz).
- * Mirror that: live markdown nodes while tokens arrive — not stripped plain text / Takeaway split.
+ * Natively live answer: empty → Thinking; imperative typewriter → innerHTML; fences → react-code MarkdownNodes.
+ * Follow fires after each reveal paint (not a full markdown re-parse per token).
  */
 function StreamingAnswerPreview({
   streamPreview = '',
   teleprompter = false,
   fontSize = 'medium',
-  heardText = '',
+  usagePreviews = [],
   onAbort,
+  onGrow,
 }) {
-  const heard = String(heardText || '').trim()
-  const raw = String(streamPreview || '').trim()
-  const normalized = useMemo(() => normalizeInterviewAnswerMarkdown(raw), [raw])
-  const nodes = useMemo(
-    () => getCachedParsedMarkdown(`stream:${normalized.slice(0, 48)}`, normalized),
-    [normalized],
-  )
+  const raw = String(streamPreview || '')
+  const paintRef = useRef(null)
+  const revealRef = useRef(createRevealState())
+  const modeRef = useRef('imperative')
+  const lastPaintedRef = useRef('')
+  const [mode, setMode] = useState('imperative')
+  const [revealedSlice, setRevealedSlice] = useState('')
+  const [showThinking, setShowThinking] = useState(true)
   const baseClass = streamFontClass(teleprompter, fontSize)
 
-  if (!normalized) {
-    return <ComposingShell onAbort={onAbort} teleprompter={teleprompter} heardText={heardText} />
-  }
+  const codeNodes = useMemo(() => {
+    if (mode !== 'react-code' || !revealedSlice) return []
+    const normalized = normalizeInterviewAnswerMarkdown(revealedSlice)
+    return getCachedParsedMarkdown(`stream-code:${normalized.length}:${normalized.slice(0, 32)}`, normalized)
+  }, [mode, revealedSlice])
+
+  // New stream / clear: reset reveal pacing.
+  useEffect(() => {
+    if (!raw) {
+      revealRef.current = createRevealState()
+      modeRef.current = 'imperative'
+      lastPaintedRef.current = ''
+      setMode('imperative')
+      setRevealedSlice('')
+      setShowThinking(true)
+      if (paintRef.current) paintRef.current.innerHTML = ''
+    }
+  }, [raw])
+
+  // react-code: follow after React commits the slice (Natively Ko → layout; Jr is imperative-only in Xo).
+  useLayoutEffect(() => {
+    if (mode !== 'react-code' || !revealedSlice) return
+    onGrow?.()
+  }, [mode, revealedSlice, onGrow])
+
+  // Reveal RAF: paint then follow (Natively Xo → Un → Jr for imperative).
+  useEffect(() => {
+    if (!raw) return undefined
+    let raf = 0
+    let last = performance.now()
+    let reduced = false
+    try {
+      reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
+    } catch {
+      reduced = false
+    }
+
+    const paint = (slice) => {
+      const nextMode = streamRevealModeFor(raw, modeRef.current)
+      const modeChanged = nextMode !== modeRef.current
+      if (modeChanged) {
+        modeRef.current = nextMode
+        setMode(nextMode)
+      }
+      setShowThinking(slice.length === 0)
+      if (!modeChanged && slice === lastPaintedRef.current) {
+        onGrow?.()
+        return
+      }
+      lastPaintedRef.current = slice
+      if (nextMode === 'imperative') {
+        const el = paintRef.current
+        if (el) el.innerHTML = formatStreamRevealHtml(slice)
+      } else {
+        setRevealedSlice(slice)
+      }
+      onGrow?.()
+    }
+
+    const tick = (now) => {
+      const dt = Math.max(0, now - last)
+      last = now
+      const st = revealRef.current
+      const prev = st.revealedLen
+      stepReveal(st, raw, now, dt, { reducedMotion: reduced })
+      // Natively Xo: once react-code / fences, zu snaps reveal to fence-block end (no char crawl through code).
+      if (streamRevealModeFor(raw, modeRef.current) === 'react-code') {
+        const snapped = snapRevealForCodeStream(raw, st.revealedLen)
+        if (snapped > st.revealedLen) {
+          st.revealedLen = snapped
+          st.charBudget = 0
+        }
+      }
+      if (st.revealedLen !== prev || lastPaintedRef.current === '') {
+        paint(raw.slice(0, st.revealedLen))
+      }
+      if (st.revealedLen < raw.length) raf = requestAnimationFrame(tick)
+      else if (st.revealedLen === raw.length && lastPaintedRef.current !== raw) {
+        paint(raw)
+      }
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [raw, onGrow])
 
   return (
     <div className={`mx-auto w-full ${teleprompter ? 'max-w-[46rem]' : 'max-w-[44rem]'}`}>
-      {heard && !teleprompter ? (
-        <div className="mb-4">
-          <HeardQuestionBubble text={heard} />
+      {usagePreviews?.length && !teleprompter ? (
+        <div className="mb-3">
+          <ScreenshotUsageStrip previews={usagePreviews} onLayout={onGrow} />
         </div>
       ) : null}
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <GeneratingAnswerChip />
-        {onAbort ? (
-          <button
-            type="button"
-            onClick={onAbort}
-            className="rounded-lg px-2 py-0.5 text-[10px] crystal-muted hover:text-white/90"
-          >
-            Stop
-          </button>
-        ) : null}
+      <div className="mb-1 flex items-start justify-end">
+        <StreamAbortButton onAbort={onAbort} />
       </div>
-      <div className={`crystal-answer-shell crystal-stream-shell space-y-2 px-4 py-2.5 ${baseClass}`}>
-        {nodes.length === 0 ? (
-          <p className="crystal-answer-text crystal-stream-text whitespace-pre-wrap leading-[1.45]">{normalized}</p>
+      <div
+        className={`crystal-answer-shell crystal-stream-shell crystal-stream-answer min-h-[24px] whitespace-pre-wrap px-4 py-2.5 leading-[1.45] ${baseClass}`}
+        data-stream-mode={mode}
+      >
+        {showThinking ? <ThinkingLabel /> : null}
+        {mode === 'imperative' ? (
+          <div
+            ref={paintRef}
+            className={`crystal-answer-text crystal-stream-text ${showThinking ? 'hidden' : ''}`}
+            aria-hidden={showThinking ? 'true' : undefined}
+          />
         ) : (
-          <MarkdownNodes nodes={nodes} suppressHighlight />
+          <div className={`space-y-2 ${showThinking ? 'hidden' : ''}`}>
+            {codeNodes.length === 0 ? (
+              <p className="crystal-answer-text crystal-stream-text whitespace-pre-wrap leading-[1.45]">
+                {revealedSlice}
+              </p>
+            ) : (
+              <MarkdownNodes nodes={codeNodes} suppressHighlight />
+            )}
+          </div>
         )}
       </div>
     </div>
   )
 }
 
-const STREAM_SCROLL_MIN_MS = 16
-/** InterviewMan helper_auto_scroll: stop following after the user leaves the bottom (~50px). */
-const STREAM_SCROLL_AWAY_PX = 50
-
-/** Isolated live stream block — only this subtree re-renders on token preview updates. */
+/**
+ * Isolated live stream block at the END of the thread. Reveal paint (not App) drives follow via onGrow.
+ */
 const ActiveStreamBlock = memo(function ActiveStreamBlock({
-  scrollContainerRef,
-  overlayAnswerAutoScroll,
-  autoAnswerStream = false,
   answerStyle,
   overlayTeleprompter,
   fontSize,
   heardText,
+  usagePreviews = [],
   onAbort,
+  onGrow,
 }) {
-  // Auto-answer / answer auto-scroll retired — never follow the stream.
-  const followStream = false
   const streamPreview = useStreamPreview()
-  const streamBlockRef = useRef(null)
-  const scrollStreamLastAtRef = useRef(0)
-  const scrollStreamPendingRef = useRef(null)
-  const followPausedRef = useRef(false)
-  const programmaticScrollRef = useRef(false)
-  const hadStreamRef = useRef(false)
-
-  const scrollStreamIntoView = useCallback(() => {
-    if (!followStream || followPausedRef.current) return
-    const run = () => {
-      const container = scrollContainerRef.current
-      const block = streamBlockRef.current
-      if (!container || !block) return
-      scrollStreamLastAtRef.current = Date.now()
-      requestAnimationFrame(() => {
-        const blockBottom = block.offsetTop + block.offsetHeight
-        const viewBottom = container.scrollTop + container.clientHeight
-        if (blockBottom > viewBottom - 12) {
-          programmaticScrollRef.current = true
-          container.scrollTop = Math.max(0, blockBottom - container.clientHeight + 12)
-          requestAnimationFrame(() => {
-            programmaticScrollRef.current = false
-          })
-        }
-      })
-    }
-    const elapsed = Date.now() - scrollStreamLastAtRef.current
-    if (elapsed >= STREAM_SCROLL_MIN_MS) {
-      run()
-      return
-    }
-    if (scrollStreamPendingRef.current != null) return
-    scrollStreamPendingRef.current = window.setTimeout(() => {
-      scrollStreamPendingRef.current = null
-      run()
-    }, STREAM_SCROLL_MIN_MS - elapsed)
-  }, [followStream, scrollContainerRef])
-
-  useEffect(() => () => {
-    if (scrollStreamPendingRef.current != null) {
-      clearTimeout(scrollStreamPendingRef.current)
-      scrollStreamPendingRef.current = null
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!followStream) return
-    const container = scrollContainerRef.current
-    if (!container) return
-    const onScroll = () => {
-      if (programmaticScrollRef.current) return
-      const gap = container.scrollHeight - container.scrollTop - container.clientHeight
-      followPausedRef.current = gap > STREAM_SCROLL_AWAY_PX
-    }
-    container.addEventListener('scroll', onScroll, { passive: true })
-    return () => container.removeEventListener('scroll', onScroll)
-  }, [followStream, scrollContainerRef])
-
-  useEffect(() => {
-    if (!followStream) return
-    const has = !!String(streamPreview || '').trim()
-    if (has && !hadStreamRef.current) followPausedRef.current = false
-    hadStreamRef.current = has
-  }, [followStream, streamPreview])
-
-  useEffect(() => {
-    if (followStream) scrollStreamIntoView()
-  }, [streamPreview, followStream, scrollStreamIntoView])
 
   return (
-    <div ref={streamBlockRef} className="mx-auto mb-2 w-full max-w-full">
+    <div className="mx-auto mt-4 w-full max-w-full" data-stream-block="">
       <StreamingAnswerPreview
         streamPreview={streamPreview}
         answerStyle={answerStyle}
         teleprompter={overlayTeleprompter}
         fontSize={fontSize}
         heardText={heardText}
+        usagePreviews={usagePreviews}
         onAbort={onAbort}
+        onGrow={onGrow}
       />
     </div>
   )
 })
+
 
 const ResponsePanelInner = React.forwardRef(function ResponsePanel(
   {
@@ -983,41 +1081,143 @@ const ResponsePanelInner = React.forwardRef(function ResponsePanel(
     fontSize,
     answerStyle = 'detailed',
     overlayTeleprompter = false,
-    overlayAnswerPinToTop = true,
-    overlayAnswerAutoScroll = false,
+    // Reading mode: a new answer opens at its first line and is not followed. Off = the thread follows the newest text.
+    overlayAnswerPinToTop = false,
+    overlayAnswerView = 'history',
+    // Reports whether a code block is in view, so the overlay can open wide for code and narrow again.
+    onCodeVisibility,
+    // Changes on every press that starts an answer on purpose (never for an auto answer): follow the newest text again.
+    followResumeToken = 0,
     autoAnswerStream = false,
-    overlayAnswerView = 'latest',
+    /** () => boolean — true while height/width tween is in flight (Natively transitionInFlight). */
+    getTransitionInFlight,
+    activeUsagePreviews = [],
     onAbort,
     onRetry,
   },
   ref,
 ) {
   const scrollRef = useRef(null)
+  const spacerRef = useRef(null)
+  const contentRef = useRef(null)
   const previousThinkingRef = useRef(false)
+  const streamingRef = useRef(false)
+  streamingRef.current = !!isThinking
+  const getTransitionInFlightRef = useRef(getTransitionInFlight)
+  getTransitionInFlightRef.current = getTransitionInFlight
+  const transitionInFlight = () => getTransitionInFlightRef.current?.() === true
+  // "Jump to latest": on screen only while the thread is being held still for someone reading above the newest text.
+  const [showJump, setShowJump] = useState(false)
 
-  const scrollByShortcut = useCallback((direction) => {
+  const followRef = useRef(null)
+  if (followRef.current === null) {
+    followRef.current = createFollowController({
+      metrics: () => {
+        const el = scrollRef.current
+        return el
+          ? { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+          : { scrollTop: 0, scrollHeight: 0, clientHeight: 0 }
+      },
+      setScrollTop: (n) => {
+        const el = scrollRef.current
+        if (el) el.scrollTop = n
+      },
+      setSpacerHeight: (px) => {
+        const sp = spacerRef.current
+        if (sp) sp.style.height = `${Math.max(0, Math.round(px))}px`
+      },
+      onPill: setShowJump,
+    })
+  }
+  const follow = followRef.current
+
+  // Code blocks in view: the overlay opens wide while one is on screen and narrows when none is (width model).
+  const codeRafRef = useRef(null)
+  const reportCodeVisibility = useCallback(() => {
+    codeRafRef.current = null
     const el = scrollRef.current
-    if (!el) return
-    const max = Math.max(0, el.scrollHeight - el.clientHeight)
-    const normalized = Number(direction) < 0 ? -1 : 1
-    const step = Math.max(96, Math.min(220, el.clientHeight * 0.28))
-    // User-initiated nudge — briefly opt into smooth easing (auto-follow during
-    // streaming stays instant via the base .response-scroll rule).
-    el.classList.add('response-scroll--smooth')
-    el.scrollTop = Math.max(0, Math.min(max, el.scrollTop + normalized * step))
-    window.clearTimeout(el._smoothScrollResetTimer)
-    el._smoothScrollResetTimer = window.setTimeout(() => {
-      el.classList.remove('response-scroll--smooth')
-    }, 260)
-  }, [])
+    if (!el || !onCodeVisibility) return
+    const blocks = el.querySelectorAll('.crystal-code-block')
+    let visible = false
+    if (blocks.length > 0) {
+      const box = el.getBoundingClientRect()
+      for (const block of blocks) {
+        const r = block.getBoundingClientRect()
+        if (r.bottom > box.top && r.top < box.bottom) {
+          visible = true
+          break
+        }
+      }
+    }
+    onCodeVisibility({ visible, hasCodeElements: blocks.length > 0 })
+  }, [onCodeVisibility])
+  const scheduleCodeVisibility = useCallback(() => {
+    if (codeRafRef.current != null || !onCodeVisibility) return
+    codeRafRef.current = requestAnimationFrame(reportCodeVisibility)
+  }, [onCodeVisibility, reportCodeVisibility])
+  useEffect(
+    () => () => {
+      if (codeRafRef.current != null) cancelAnimationFrame(codeRafRef.current)
+    },
+    [],
+  )
+
+  const onGrow = useCallback(() => {
+    follow.followStreamBottom({ streaming: streamingRef.current })
+    scheduleCodeVisibility()
+  }, [follow, scheduleCodeVisibility])
+
+  const jumpToLatest = useCallback(() => {
+    // Natively scrollToLatest: resume + pin + 50ms settle (inside toLatest).
+    follow.toLatest()
+  }, [follow])
+
+  // Keyboard scrolling has momentum (a tap glides, rapid taps build speed) and covers both axes: Ctrl+Shift+Up / Down
+  // move the answers, Ctrl+Alt+Left / Right move the nearest wide code block. The scrollbars are hidden, so the keys
+  // (and a trackpad / Shift+wheel) are how big code is read. Natively's answer panel does the same.
+  const inertialRef = useRef(null)
+  if (inertialRef.current === null) {
+    inertialRef.current = createInertialScroller({ getContainer: () => scrollRef.current })
+  }
 
   useEffect(() => {
-    if (!ipc) return
-    const unsub = ipc.on('scroll', (_, dir) => scrollByShortcut(dir))
+    if (!ipc) return undefined
+    const unsubV = ipc.on('scroll', (_, dir) => {
+      // Up: arm only when there is content above (Natively canScrollUp) — never at scrollTop 0.
+      if (Number(dir) < 0) {
+        const el = scrollRef.current
+        if (el && el.scrollTop > 1) follow.arm(streamingRef.current)
+      }
+      inertialRef.current?.kick('vert', Number(dir) < 0 ? -1 : 1)
+    })
+    const unsubH = ipc.on('scroll-code', (_, dir) => inertialRef.current?.kick('horiz', Number(dir) < 0 ? -1 : 1))
     return () => {
-      if (typeof unsub === 'function') unsub()
+      if (typeof unsubV === 'function') unsubV()
+      if (typeof unsubH === 'function') unsubH()
+      inertialRef.current?.dispose()
     }
-  }, [scrollByShortcut])
+  }, [follow])
+
+  // Raw wheel input is read in the tick it fires, so a token's own scroll write cannot hide it.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return undefined
+    const onWheel = (e) =>
+      follow.wheel(e.deltaY, e.deltaX, {
+        streaming: streamingRef.current,
+        transitionInFlight: transitionInFlight(),
+      })
+    el.addEventListener('wheel', onWheel, { passive: true })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [follow])
+
+  const onScroll = useCallback(() => {
+    follow.scrolled({
+      streaming: streamingRef.current,
+      transitionInFlight: transitionInFlight(),
+    })
+    scheduleCodeVisibility()
+  }, [follow, scheduleCodeVisibility])
 
   const mergedScrollRef = useCallback(
     (node) => {
@@ -1028,130 +1228,223 @@ const ResponsePanelInner = React.forwardRef(function ResponsePanel(
     [ref],
   )
 
+  const hints = useMemo(() => messages.filter((m) => m.role === 'hint'), [messages])
   const turns = useMemo(() => groupMessagesIntoTurns(messages), [messages])
   const hasActiveReply = !!isThinking
 
-  const activeHeard = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const m = messages[i]
-      if (m?.role === 'heard') return m
+  // A press that starts an answer (a send, a quick action, a hotkey) hands the thread back to following the newest
+  // text. An answer nobody asked for (Auto Answer) does not: it leaves the view where it is and raises the pill.
+  const resumeTokenRef = useRef(followResumeToken)
+  useEffect(() => {
+    const pressed = followResumeToken !== resumeTokenRef.current
+    resumeTokenRef.current = followResumeToken
+    const decision = decideMessagesFollow({ messageCount: messages.length, pressChanged: pressed })
+    if (decision === 'reset') {
+      follow.reset()
+      return
     }
-    return null
-  }, [messages])
+    if (decision === 'to-latest') {
+      follow.toLatest()
+      // Layout may still settle (live stream block mounts, height engine grows the panel). Natively
+      // re-pins every paint via followStreamBottom; re-pin on the next two frames here.
+      const a = requestAnimationFrame(() => {
+        if (follow.isFollowing()) follow.contentChanged({ streaming: streamingRef.current })
+        requestAnimationFrame(() => {
+          if (follow.isFollowing()) follow.contentChanged({ streaming: streamingRef.current })
+        })
+      })
+      return () => cancelAnimationFrame(a)
+    }
+    follow.contentChanged({ streaming: streamingRef.current })
+    scheduleCodeVisibility()
+  }, [messages, followResumeToken, follow, scheduleCodeVisibility])
 
+  // User-started stream: re-pin after the live block mounts (Natively prepareIntelligenceStreamPlaceholder
+  // calls resumeAutoScroll before the placeholder). Auto Answer must not lift suppression (#723).
   useEffect(() => {
     const streamStarted = isThinking && !previousThinkingRef.current
     previousThinkingRef.current = isThinking
     if (!streamStarted) return
-    if (!(overlayAnswerAutoScroll && autoAnswerStream) && scrollRef.current && overlayAnswerPinToTop) {
-      scrollRef.current.scrollTop = 0
+    if (overlayAnswerPinToTop && !autoAnswerStream) {
+      // Reading mode: open the new answer at its first line and hold still.
+      const el = scrollRef.current
+      const mark = el?.querySelector('[data-turn-last]')
+      if (!el || !mark) return
+      follow.arm(false)
+      el.scrollTop = Math.max(0, mark.offsetTop - 8)
+      return
     }
-  }, [isThinking, overlayAnswerPinToTop, overlayAnswerAutoScroll, autoAnswerStream])
+    if (autoAnswerStream || !follow.isFollowing()) return
+    const a = requestAnimationFrame(() => {
+      follow.contentChanged({ streaming: true })
+      requestAnimationFrame(() => follow.contentChanged({ streaming: true }))
+    })
+    return () => cancelAnimationFrame(a)
+  }, [isThinking, overlayAnswerPinToTop, autoAnswerStream, follow])
 
-  /** Newest exchange at top. Latest-only keeps the current turn; History keeps the session. */
+  // Viewport growth + content reflow (width tween / code wrap): Natively pinScrollBottomIfNeeded +
+  // reserveScrollHeadroomIfNeeded. Observe both the scroller (clientHeight) and the inner content (scrollHeight).
+  useEffect(() => {
+    const el = scrollRef.current
+    const content = contentRef.current
+    if (!el || typeof ResizeObserver !== 'function') return undefined
+    let lastClientH = el.clientHeight
+    let lastContentH = content?.offsetHeight ?? 0
+    const onLayout = () => {
+      const clientH = el.clientHeight
+      const contentH = content?.offsetHeight ?? 0
+      const clientChanged = clientH !== lastClientH
+      const contentChanged = contentH !== lastContentH
+      lastClientH = clientH
+      lastContentH = contentH
+      if (!clientChanged && !contentChanged) return
+      if (follow.isFollowing()) follow.pinBottomIfNeeded()
+      else follow.reserveHeadroomIfNeeded()
+      follow.layoutChanged({ streaming: streamingRef.current })
+    }
+    const ro = new ResizeObserver(onLayout)
+    ro.observe(el)
+    if (content) ro.observe(content)
+    return () => ro.disconnect()
+  }, [follow])
+
+  // Height/window can settle a frame after text paint (prints → then layout polishes).
+  // Natively Fo during transitions: pin only — no interrupt detection (Jr does that on reveal).
+  useEffect(() => {
+    if (!isThinking || autoAnswerStream || overlayAnswerPinToTop) return undefined
+    let raf = 0
+    const tick = () => {
+      if (follow.isFollowing()) follow.pinBottomIfNeeded()
+      else follow.reserveHeadroomIfNeeded()
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [isThinking, autoAnswerStream, overlayAnswerPinToTop, follow])
+
+  /** The thread, oldest first. "Latest" keeps only the newest exchange; the default keeps the whole session. */
   const visibleTurns = useMemo(() => {
     if (turns.length === 0) return turns
-    const reversed = [...turns].reverse()
-    if (overlayAnswerView === 'history') return reversed
-    return reversed.slice(0, 1)
+    if (overlayAnswerView === 'latest') return turns.slice(-1)
+    return turns
   }, [turns, overlayAnswerView])
 
+  // The spoken question of the exchange being answered is drawn by its own turn above; the live block never repeats it.
+  const lastTurn = turns[turns.length - 1]
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="relative flex flex-col">
+      {showJump ? (
+        <button type="button" onClick={jumpToLatest} className="crystal-jump-latest">
+          Jump to latest
+        </button>
+      ) : null}
       <div
         ref={mergedScrollRef}
+        onScroll={onScroll}
         aria-busy={isThinking ? 'true' : 'false'}
-        className="response-scroll z-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+        // Content-sized: as tall as the answers, capped by useOverlayHeightEngine (max-height) and scrolled beyond it.
+        className="response-scroll z-0 overflow-y-auto overflow-x-hidden"
         style={{
           fontSize: overlayAnswerFontPx(fontSize, overlayTeleprompter),
         }}
       >
-      <div className="w-full px-3 pb-2 pt-3">
-        {hasActiveReply && isThinking && (
-          <ActiveStreamBlock
-            scrollContainerRef={scrollRef}
-            overlayAnswerAutoScroll={overlayAnswerAutoScroll}
-            autoAnswerStream={autoAnswerStream}
-            answerStyle={answerStyle}
-            overlayTeleprompter={overlayTeleprompter}
-            fontSize={fontSize}
-            heardText={
-              // Skip when it's the same text as the just-added user bubble for this turn —
-              // avoids showing the question twice while a reply streams in.
-              activeHeard?.text && activeHeard.text === turns[turns.length - 1]?.user?.text
-                ? undefined
-                : activeHeard?.text
-            }
-            onAbort={onAbort}
-          />
-        )}
-        {messages.length === 0 && !isThinking && (
-          <div className="crystal-muted animate-answer-in flex min-h-[10rem] flex-col items-center justify-center px-4 py-10 text-center">
-            <div className="crystal-empty-icon-ring flex h-11 w-11 items-center justify-center rounded-full">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-              </svg>
-            </div>
-            <p className="mt-3 text-[12px] font-medium">Ready when you are</p>
-            <p className="mt-1 max-w-[16rem] text-[11px] leading-snug opacity-70">
-              Answers appear here. Type a question below, or use your Ask shortcut to read the screen.
-            </p>
-          </div>
-        )}
-
-        {/* Committed answers are announced once, when they are added (not while streaming). */}
-        <div
-          role="log"
-          aria-live="polite"
-          aria-relevant="additions"
-          aria-label="Conversation"
-          className={`response-turns-list mx-auto w-full max-w-full${
-            hasActiveReply && isThinking && visibleTurns.length > 0 ? ' crystal-divider mt-6 border-t pt-6' : ''
-          }`}
-        >
-          {visibleTurns.map((turn, idx) => {
-            const isLatestTurn = turn.id === turns[turns.length - 1]?.id
-            const allowCode = true
-            return (
-              <div key={turn.id} className={idx > 0 ? 'crystal-divider mt-6 border-t pt-6' : ''}>
-                <div className="space-y-4">
-                  {turn.user && !overlayTeleprompter && (
-                    <MessageBubble role="user" text={turn.user.text} />
-                  )}
-                  {turn.heard &&
-                    !overlayTeleprompter &&
-                    !(isLatestTurn && hasActiveReply && turn.replies.length === 0) && (
-                    <HeardQuestionBubble text={turn.heard.text} />
-                  )}
-                  {turn.replies.length > 0 && (
-                    <div>
-                      <div className="space-y-2">
-                        {turn.replies.map((m) => (
-                          <MessageBubble
-                            key={m.id}
-                            messageId={m.id}
-                            role={m.role}
-                            text={m.text}
-                            answerStyle={answerStyle}
-                            teleprompter={overlayTeleprompter}
-                            allowCode={allowCode}
-                            fontSize={fontSize}
-                            duplicateRepeat={m.duplicateRepeat === true}
-                            onRetry={m.role === 'error' ? onRetry : undefined}
-                            animateIn={false}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+        <div ref={contentRef} className="w-full px-3 pb-2 pt-3">
+          {messages.length === 0 && !isThinking && (
+            <div className="crystal-muted animate-answer-in flex flex-col items-center px-4 py-5 text-center">
+              <div className="crystal-empty-icon-ring flex h-11 w-11 items-center justify-center rounded-full">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                </svg>
               </div>
-            )
-          })}
+              <p className="mt-3 text-[12px] font-medium">This is your meeting overlay</p>
+              <p className="mt-1 max-w-[18rem] text-[11px] leading-snug opacity-70">
+                Answers, screenshots and chat show up here, over your call. Type a question, or use your Ask shortcut to read the screen.
+              </p>
+            </div>
+          )}
+
+          {/* Committed answers are announced once, when they are added (not while streaming). */}
+          <div
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions"
+            aria-label="Conversation"
+            className="response-turns-list mx-auto w-full max-w-full"
+          >
+            {visibleTurns.map((turn, idx) => {
+              const isLatestTurn = turn.id === lastTurn?.id
+              const allowCode = true
+              return (
+                <div
+                  key={turn.id}
+                  data-turn-last={isLatestTurn ? '' : undefined}
+                  className={idx > 0 ? 'crystal-divider mt-6 border-t pt-6' : ''}
+                >
+                  <div className="space-y-4">
+                    {turn.user && !overlayTeleprompter && (
+                      <MessageBubble role="user" text={turn.user.text} attachments={turn.user.attachments} />
+                    )}
+                    {turn.heard && !overlayTeleprompter && <HeardQuestionBubble text={turn.heard.text} />}
+                    {turn.replies.length > 0 && (
+                      <div>
+                        <div className="space-y-2">
+                          {turn.replies.map((m) =>
+                            m.role === 'note' ? (
+                              <ChatNoteLine key={m.id} text={m.text} data-note-kind={m.noteKind || undefined} />
+                            ) : (
+                              <MessageBubble
+                                key={m.id}
+                                messageId={m.id}
+                                role={m.role}
+                                text={m.text}
+                                answerStyle={answerStyle}
+                                teleprompter={overlayTeleprompter}
+                                allowCode={allowCode}
+                                fontSize={fontSize}
+                                duplicateRepeat={m.duplicateRepeat === true}
+                                aborted={m.aborted === true}
+                                superseded={m.superseded === true}
+                                sourceBadges={m.sourceBadges}
+                                usagePreviews={m.usagePreviews}
+                                onRetry={m.role === 'error' ? onRetry : undefined}
+                                animateIn={false}
+                              />
+                            ),
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {hasActiveReply && isThinking && (
+            <ActiveStreamBlock
+              answerStyle={answerStyle}
+              overlayTeleprompter={overlayTeleprompter}
+              fontSize={fontSize}
+              usagePreviews={activeUsagePreviews}
+              onAbort={onAbort}
+              onGrow={onGrow}
+            />
+          )}
+
+          {hints.length > 0 ? (
+            <div className="mt-3 space-y-1" role="status" aria-live="polite">
+              {hints.map((m) => (
+                <ChatNoteLine key={m.id} text={m.text} data-hint={m.hint} />
+              ))}
+            </div>
+          ) : null}
+
+          {/* Natively scrollSpacerRef: grows while suppressed so a taller viewport cannot clamp scrollTop. */}
+          <div ref={spacerRef} aria-hidden="true" className="pointer-events-none w-full shrink-0" style={{ height: 0 }} />
         </div>
       </div>
-    </div>
     </div>
   )
 })

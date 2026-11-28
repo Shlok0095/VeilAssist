@@ -178,6 +178,7 @@ export default function MeetingsSettingsPanel({
   onMeetingSessionsChange,
   followUpDraftEnabled = false,
   onFollowUpDraftEnabledChange,
+  onSelectTab,
 }) {
   const { name } = useBrand()
   const [detailsSessionId, setDetailsSessionId] = useState(null)
@@ -466,6 +467,7 @@ export default function MeetingsSettingsPanel({
         <MeetingDetailsModal
           sessionId={detailsSessionId}
           followUpDraftEnabled={followUpDraftEnabled}
+          onOpenTab={onSelectTab}
           onClose={() => setDetailsSessionId(null)}
         />
       ) : null}

@@ -31,13 +31,14 @@ check(
   !/manualAskBusy/.test(overlay),
 )
 check(
-  'manual ask clears only after successful settle (not at start)',
-  /askResult\?\.ok === true && isManualAsk[\s\S]{0,40}clearRollingSpeech\(\)/.test(overlay) &&
-    !/Snapshot is already captured[\s\S]{0,200}clearRollingSpeech\(\)/.test(overlay),
+  'manual ask consumes its own speech only after a successful settle (not at start, not on failure)',
+  /askResult\?\.ok === true && isManualAsk && consumesTranscriptSnapshot\) \{\s*consumeRollingSpeechIds\(snapshotSegmentIds\)/.test(overlay) &&
+    !/Snapshot is already captured[\s\S]{0,200}consumeRollingSpeechIds\(/.test(overlay),
 )
 check(
-  'onThinking still clears for non-auto',
-  /Ctrl\+Enter \/ typed ask: always clear the live transcript[\s\S]{0,80}clearRollingSpeech\(\)/.test(overlay),
+  'onThinking no longer wipes the transcript for manual asks (speech heard mid-answer survives)',
+  /the transcript is consumed in handleAsk once the Ask has succeeded/.test(overlay) &&
+    !/Ctrl\+Enter \/ typed ask: always clear the live transcript/.test(overlay),
 )
 check(
   'main uses watermark clear like 2026.11.01.03.01',

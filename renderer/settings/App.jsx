@@ -2,7 +2,7 @@
 // Unauthorized copying or distribution is prohibited.
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, X } from './icons'
 import { createIpcShim } from '../shared/ipcShim'
 import SettingsTabContent from './SettingsTabContent'
 import { SettingsNav, normalizeSettingsTabId, parseSettingsQuery } from './settingsNav.jsx'
@@ -55,6 +55,20 @@ const save = (k, v) => trackSave(ipc?.invoke('set-store', k, v), k)
 
 const CALENDAR_CACHE_MS = 5 * 60 * 1000
 
+// Retrieval page store keys and the type each must have. The saved keys (voyageKey, customRerankerKey) go through saveKey, never here.
+const RETRIEVAL_KEY_TYPES = {
+  retrievalEnabled: 'boolean',
+  embeddingProvider: 'string',
+  embeddingModel: 'string',
+  embeddingDimensions: 'number',
+  rerankerProvider: 'string',
+  rerankerModel: 'string',
+  customRerankerUrl: 'string',
+  customRerankerModel: 'string',
+  customRerankerFormat: 'string',
+  retrievalFallbackLocal: 'boolean',
+}
+
 function useSettingsQuery() {
   return useMemo(() => parseSettingsQuery(window.location.search), [])
 }
@@ -62,6 +76,7 @@ function useSettingsQuery() {
 export default function Settings() {
   const settingsQuery = useSettingsQuery()
   const isFirstRunWindow = settingsQuery.firstRun
+  const compactShell = settingsQuery.compact
 
   const [providerMeta, setProviderMeta] = useState([])
   const [sttProviderMeta, setSttProviderMeta] = useState([])
@@ -73,6 +88,13 @@ export default function Settings() {
   const [keySetMap, setKeySetMap] = useState({})
   const [testByProvider, setTestByProvider] = useState({})
   const [testingProvider, setTestingProvider] = useState(null)
+  const [intelligenceFlagsMeta, setIntelligenceFlagsMeta] = useState({
+    flags: [],
+    coreFlagKeys: [],
+    advancedGroupOrder: [],
+  })
+  const [hindsightApiUrl, setHindsightApiUrl] = useState('')
+  const [hindsightApiKey, setHindsightApiKey] = useState('')
   const [activeTab, setActiveTab] = useState(() => settingsQuery.tab)
   // Which row to scroll to / focus after a tab change (deep link or search result). nonce re-triggers it.
   const [focusTarget, setFocusTarget] = useState(() => ({ section: settingsQuery.section, nonce: 0 }))
@@ -142,7 +164,7 @@ export default function Settings() {
   const [aiResponseLanguageUi, setAiResponseLanguageUi] = useState('')
   const [interviewCustomInstructionsUi, setInterviewCustomInstructionsUi] = useState('')
   const [transcriptDurationSeconds, setTranscriptDurationSeconds] = useState(30)
-  const [overlayAnswerViewUi, setOverlayAnswerViewUi] = useState('latest')
+  const [overlayAnswerViewUi, setOverlayAnswerViewUi] = useState('history')
   const [overlayTeleprompterUi, setOverlayTeleprompterUi] = useState(false)
   const [overlayFocusModeUi, setOverlayFocusModeUi] = useState(false)
   const [overlayW, setOverlayW] = useState(400)
@@ -167,9 +189,15 @@ export default function Settings() {
   const [meetingForegroundDetectionEnabled, setMeetingForegroundDetectionEnabled] = useState(true)
   const [openAtLoginUi, setOpenAtLoginUi] = useState(false)
   const [doNotSaveMeetingsEnabled, setDoNotSaveMeetingsEnabled] = useState(false)
-  const [overlayTranscriptAutoScrollUi, setOverlayTranscriptAutoScrollUi] = useState(true)
+  const [processDisguiseMode, setProcessDisguiseMode] = useState('off')
+  const [protectShortcutsEnabled, setProtectShortcutsEnabled] = useState(true)
+  const [assistAutoTriggerUi, setAssistAutoTriggerUi] = useState(false)
+  const [ambientChatEnabled, setAmbientChatEnabled] = useState(false)
+  const [questionDetectionUi, setQuestionDetectionUi] = useState('high')
+  const [questionDetectionEngineUi, setQuestionDetectionEngineUi] = useState('ai')
   const [overlayLiveTranscriptUi, setOverlayLiveTranscriptUi] = useState(true)
-  const [overlayAnswerPinToTopUi, setOverlayAnswerPinToTopUi] = useState(true)
+  const [overlayAnswerPinToTopUi, setOverlayAnswerPinToTopUi] = useState(false)
+  const [keepOverlaySizeUi, setKeepOverlaySizeUi] = useState(true)
   const [overlayMousePassthroughUi, setOverlayMousePassthroughUi] = useState(false)
   const [hideFromTaskbarUi, setHideFromTaskbarUi] = useState(false)
   // null = "preference not loaded yet". The inline theme-init.js <head> script already
@@ -359,9 +387,21 @@ export default function Settings() {
         setMeetingForegroundDetectionEnabled(s.meetingForegroundDetectionEnabled !== false)
         setOpenAtLoginUi(s.openAtLogin === true)
         setDoNotSaveMeetingsEnabled(s.doNotSaveMeetingsEnabled === true)
-        setOverlayTranscriptAutoScrollUi(s.overlayTranscriptAutoScroll !== false)
+        setProcessDisguiseMode(
+          ['terminal', 'activity', 'settings'].includes(s.processDisguiseMode)
+            ? s.processDisguiseMode
+            : 'off',
+        )
+        setProtectShortcutsEnabled(s.protectShortcutsEnabled !== false)
+        setAssistAutoTriggerUi(s.assistAutoTrigger === true)
+        setAmbientChatEnabled(s.ambientChatEnabled === true)
+        setQuestionDetectionUi(
+          s.questionDetection === 'low' || s.questionDetection === 'medium' ? s.questionDetection : 'high',
+        )
+        setQuestionDetectionEngineUi(s.questionDetectionEngine === 'rules' ? 'rules' : 'ai')
         setOverlayLiveTranscriptUi(s.overlayLiveTranscriptEnabled !== false)
-        setOverlayAnswerPinToTopUi(s.overlayAnswerPinToTop !== false)
+        setOverlayAnswerPinToTopUi(s.overlayAnswerPinToTop === true)
+        setKeepOverlaySizeUi(s.keepOverlaySize !== false)
         setOverlayMousePassthroughUi(s.overlayMousePassthroughEnabled === true)
         setHideFromTaskbarUi(s.hideFromTaskbarEnabled === true)
         setUiColorSchemeUi(
@@ -405,7 +445,7 @@ export default function Settings() {
         setAiResponseLanguageUi(String(s.aiResponseLanguage || ''))
         setInterviewCustomInstructionsUi(String(s.interviewCustomInstructions || ''))
         setTranscriptDurationSeconds([30, 60, 120, 180].includes(Number(s.transcriptDurationSeconds)) ? Number(s.transcriptDurationSeconds) : 30)
-        setOverlayAnswerViewUi(s.overlayAnswerView === 'history' ? 'history' : 'latest')
+        setOverlayAnswerViewUi(s.overlayAnswerView === 'latest' ? 'latest' : 'history')
         setOverlayTeleprompterUi(s.overlayTeleprompter === true)
         setOverlayFocusModeUi(s.overlayFocusMode === true)
         setOverlayW(ob.width || 480)
@@ -426,12 +466,29 @@ export default function Settings() {
           googleSttKey: !!s.googleSttKey,
           sonioxKey: !!s.sonioxKey,
           hindsightApiKey: !!s.hindsightApiKey,
+          voyageKey: !!s.voyageKey,
+          customRerankerKey: !!s.customRerankerKey,
         })
+        setHindsightApiUrl(String(s.hindsightApiUrl || ''))
+        setHindsightApiKey(s.hindsightApiKey ? '••••••••' : '')
         if (hk && typeof hk === 'object') {
           setHotkeysMap((prev) => ({ ...prev, ...hk }))
         }
       })
       .catch(console.error)
+
+    ipc
+      .invoke('get-intelligence-flags')
+      .then((meta) => {
+        if (meta && typeof meta === 'object') {
+          setIntelligenceFlagsMeta({
+            flags: Array.isArray(meta.flags) ? meta.flags : [],
+            coreFlagKeys: Array.isArray(meta.coreFlagKeys) ? meta.coreFlagKeys : [],
+            advancedGroupOrder: Array.isArray(meta.advancedGroupOrder) ? meta.advancedGroupOrder : [],
+          })
+        }
+      })
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -475,6 +532,16 @@ export default function Settings() {
   useEffect(() => {
     if (isFirstRunWindow) setActiveTab('ai')
   }, [isFirstRunWindow])
+
+  // Companion tab → extra screenshot queue (Natively ScreenshotHelper.view).
+  useEffect(() => {
+    if (!ipc) return undefined
+    const view = activeTab === 'phone' ? 'extra' : 'queue'
+    void ipc.invoke('screenshot:set-view', view).catch(() => {})
+    return () => {
+      void ipc.invoke('screenshot:set-view', 'queue').catch(() => {})
+    }
+  }, [activeTab])
 
   useEffect(() => {
     if (!ipc) return
@@ -595,6 +662,17 @@ export default function Settings() {
     setSttSecretInput('')
     setKeySetMap((k) => ({ ...k, [storeKey]: true }))
     if (providerId) void syncRemoteModelsFor(providerId)
+    return true
+  }
+
+  /** Forgets one saved secret. saveKey refuses an empty value on purpose, so removing a key is its own action. */
+  const clearKey = async (storeKey) => {
+    try {
+      await save(storeKey, '')
+    } catch {
+      return false
+    }
+    setKeySetMap((k) => ({ ...k, [storeKey]: false }))
     return true
   }
 
@@ -847,7 +925,7 @@ export default function Settings() {
     setResumeError('')
     const { canceled, filePaths } = await ipc.invoke('show-open-dialog', {
       properties: ['openFile'],
-      filters: [{ name: 'Documents', extensions: ['pdf', 'txt', 'md'] }],
+      filters: [{ name: 'Documents', extensions: ['pdf', 'docx', 'txt', 'md'] }],
     })
     if (canceled || !filePaths?.[0]) return
     await parseInterviewResumePath(filePaths[0], basename(filePaths[0]))
@@ -887,7 +965,7 @@ export default function Settings() {
     setDocumentError('')
     const { canceled, filePaths } = await ipc.invoke('show-open-dialog', {
       properties: ['openFile'],
-      filters: [{ name: 'Documents', extensions: ['pdf', 'txt', 'md'] }],
+      filters: [{ name: 'Documents', extensions: ['pdf', 'docx', 'txt', 'md'] }],
     })
     if (canceled || !filePaths?.[0]) return
     await parseModeDocumentPath(filePaths[0], basename(filePaths[0]), kind, purposeId)
@@ -913,7 +991,7 @@ export default function Settings() {
     if (!ipc) return
     const { canceled, filePaths } = await ipc.invoke('show-open-dialog', {
       properties: ['openFile'],
-      filters: [{ name: 'Documents', extensions: ['pdf', 'txt', 'md'] }],
+      filters: [{ name: 'Documents', extensions: ['pdf', 'docx', 'txt', 'md'] }],
     })
     if (canceled || !filePaths?.[0]) return
     setProfileDocBusy(kind)
@@ -940,7 +1018,7 @@ export default function Settings() {
     if (!activeContextPromptId || !ipc) return
     const { canceled, filePaths } = await ipc.invoke('show-open-dialog', {
       properties: ['openFile'],
-      filters: [{ name: 'Documents', extensions: ['pdf', 'txt', 'md'] }],
+      filters: [{ name: 'Documents', extensions: ['pdf', 'docx', 'txt', 'md'] }],
     })
     if (canceled || !filePaths?.[0]) return
     setUploadBusy(true)
@@ -1005,6 +1083,14 @@ export default function Settings() {
 
   const activePrompt = contextPrompts.find((p) => p.id === activeContextPromptId) || null
 
+  // The card at the foot of the sidebar: who the answers are written for (the active resume) and the mode in use. It
+  // opens the Profile page.
+  const activeResume = resumeLibrary.find((r) => r.id === activeResumeId) || null
+  const profileCard = {
+    name: String(activeResume?.name || '').trim() || 'Your profile',
+    detail: activePrompt?.name ? `${activePrompt.name} mode` : 'Set up your profile',
+  }
+
   const launchFromSetup = async () => {
     try {
       await save('contextPrompts', contextPrompts)
@@ -1053,16 +1139,13 @@ export default function Settings() {
 
   useEffect(() => {
     if (!ipc) return
-    const onIndex = () => setContextIndexing(false)
     const onPrompt = (_, payload) => {
       if (payload?.activeContextPromptId != null) {
         setActiveContextPromptId(payload.activeContextPromptId)
       }
     }
-    ipc.on('context-index-update', onIndex)
     ipc.on('context-prompt-update', onPrompt)
     return () => {
-      ipc.removeAllListeners('context-index-update')
       ipc.removeAllListeners('context-prompt-update')
     }
   }, [])
@@ -1219,6 +1302,23 @@ export default function Settings() {
     await save('transcriptDurationSeconds', next)
   }
 
+  /** Retrieval page: shows the value at once, saves it, and puts the old value back if the write fails. */
+  const applyRetrievalSetting = async (key, value) => {
+    const type = RETRIEVAL_KEY_TYPES[key]
+    if (!type) return false
+    const next = type === 'boolean' ? !!value : type === 'number' ? Number(value) : String(value ?? '')
+    if (type === 'number' && !Number.isFinite(next)) return false
+    const previous = snap?.[key]
+    patchSnap(key, next)
+    try {
+      await save(key, next)
+    } catch {
+      patchSnap(key, previous)
+      return false
+    }
+    return true
+  }
+
   const applyPhoneLinkEnabled = async (v) => {
     patchSnap('phoneLinkEnabled', !!v)
     await save('phoneLinkEnabled', !!v)
@@ -1252,11 +1352,79 @@ export default function Settings() {
     await save('doNotSaveMeetingsEnabled', !!v)
   }
 
-  const applyTranscriptAutoScroll = async (v) => {
-    setOverlayTranscriptAutoScrollUi(!!v)
-    patchSnap('overlayTranscriptAutoScroll', !!v)
-    await save('overlayTranscriptAutoScroll', !!v)
-    await ipc?.invoke('apply-overlay-display', { overlayTranscriptAutoScroll: !!v })
+  const applyProcessDisguiseMode = async (mode) => {
+    const next = ['terminal', 'activity', 'settings'].includes(mode) ? mode : 'off'
+    setProcessDisguiseMode(next)
+    patchSnap('processDisguiseMode', next)
+    // Dedicated IPC applies title + Windows AUMID (set-store path also works as fallback).
+    try {
+      const applied = await ipc?.invoke('process-disguise:set', next)
+      if (applied?.ok && applied.mode) {
+        setProcessDisguiseMode(applied.mode)
+        patchSnap('processDisguiseMode', applied.mode)
+        return
+      }
+    } catch (_) {}
+    await save('processDisguiseMode', next)
+  }
+
+  const applyProtectShortcuts = async (v) => {
+    const next = !!v
+    setProtectShortcutsEnabled(next)
+    patchSnap('protectShortcutsEnabled', next)
+    await save('protectShortcutsEnabled', next)
+    await ipc?.invoke('hotkeys:reregister')
+  }
+
+  const applyAssistAutoTrigger = async (v) => {
+    const next = !!v
+    setAssistAutoTriggerUi(next)
+    patchSnap('assistAutoTrigger', next)
+    await save('assistAutoTrigger', next)
+    await ipc?.invoke('apply-overlay-display', { assistAutoTrigger: next })
+  }
+
+  const applyAmbientChat = async (v) => {
+    const next = !!v
+    setAmbientChatEnabled(next)
+    patchSnap('ambientChatEnabled', next)
+    await save('ambientChatEnabled', next)
+    await ipc?.invoke('apply-overlay-display', { ambientChatEnabled: next })
+  }
+
+  const checkForUpdatesFromGeneral = async () => {
+    try {
+      const r = await ipc?.invoke('app:check-for-updates')
+      if (r?.ok) {
+        showToast({
+          tone: 'success',
+          message: r.message || 'Checking for updates…',
+        })
+        return
+      }
+      showToast({
+        tone: r?.dev ? 'info' : 'error',
+        message: r?.message || 'Could not check for updates',
+      })
+    } catch (e) {
+      showToast({ tone: 'error', message: 'Could not check for updates', detail: e?.message || String(e) })
+    }
+  }
+
+  const applyQuestionDetection = async (v) => {
+    const next = v === 'low' || v === 'medium' ? v : 'high'
+    setQuestionDetectionUi(next)
+    patchSnap('questionDetection', next)
+    await save('questionDetection', next)
+    await ipc?.invoke('apply-overlay-display', { questionDetection: next })
+  }
+
+  const applyQuestionDetectionEngine = async (v) => {
+    const next = v === 'rules' ? 'rules' : 'ai'
+    setQuestionDetectionEngineUi(next)
+    patchSnap('questionDetectionEngine', next)
+    await save('questionDetectionEngine', next)
+    await ipc?.invoke('apply-overlay-display', { questionDetectionEngine: next })
   }
 
   const applyLiveTranscriptPanel = async (v) => {
@@ -1271,6 +1439,13 @@ export default function Settings() {
     patchSnap('overlayAnswerPinToTop', !!v)
     await save('overlayAnswerPinToTop', !!v)
     await ipc?.invoke('apply-overlay-display', { overlayAnswerPinToTop: !!v })
+  }
+
+  const applyKeepOverlaySize = async (v) => {
+    setKeepOverlaySizeUi(v !== false)
+    patchSnap('keepOverlaySize', v !== false)
+    await save('keepOverlaySize', v !== false)
+    await ipc?.invoke('apply-overlay-display', { keepOverlaySize: v !== false })
   }
 
   const applyOpacityPreset = async (pct) => {
@@ -1340,9 +1515,14 @@ export default function Settings() {
         } catch {
           /* best effort */
         }
+        // main reports "same shortcut as <action>" when another VeilAssist shortcut already has this combination.
+        const clash = typeof refused.error === 'string' ? /^same shortcut as (\w+)$/.exec(refused.error) : null
+        const clashLabel = clash ? HOTKEY_DEFS.find((d) => d.action === clash[1])?.label : ''
         return {
           ok: false,
-          error: `${describeAccelerator(v)} could not be registered. Another app may already use it. Pick a different combination.`,
+          error: clashLabel
+            ? `${describeAccelerator(v)} is already used by "${clashLabel}". Change that shortcut first.`
+            : `${describeAccelerator(v)} could not be registered. Another app may already use it. Pick a different combination.`,
         }
       }
       setHotkeysMap((m) => ({ ...m, [action]: v }))
@@ -1447,6 +1627,9 @@ export default function Settings() {
     saveActivePrompt,
     uploadReferenceFile,
     removeReferenceFile,
+    uploadProfileDoc,
+    saveResumeContext,
+    saveJdContext,
   }
   const profileHandlers = useMemo(() => {
     const api = () => profileApi.current
@@ -1508,6 +1691,12 @@ export default function Settings() {
       onUploadFile: () => api().uploadReferenceFile(),
       onRemoveFile: (id) => api().removeReferenceFile(id),
       onToggleTemplates: () => setShowModeTemplates((v) => !v),
+      onUploadPersonalResume: () => void api().uploadProfileDoc('resume'),
+      onUploadJd: () => void api().uploadProfileDoc('jd'),
+      onClearPersonalResume: () => void api().saveResumeContext('', ''),
+      onClearJd: () => void api().saveJdContext(''),
+      onResumeBlur: () => void save('resumeContext', resumeContextRef.current),
+      onJdBlur: () => void save('jdContext', jdContextRef.current),
     }
   }, [])
   const profilePanel = useMemo(
@@ -1537,6 +1726,9 @@ export default function Settings() {
       jdContext,
       resumeSourceName,
       profileDocBusy,
+      profileSaveStatus,
+      onResumeChange,
+      onJdChange,
     }),
     [
       profileHandlers,
@@ -1564,12 +1756,17 @@ export default function Settings() {
       jdContext,
       resumeSourceName,
       profileDocBusy,
+      profileSaveStatus,
+      onResumeChange,
+      onJdChange,
     ],
   )
 
   return (
     <SettingsWindowFrame>
-      <div className="settings-root flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        className={`settings-root flex h-full min-h-0 flex-1 flex-col overflow-hidden${compactShell ? ' settings-root--compact' : ''}`}
+      >
         {/* First Tab stop (hidden until focused): jump past the navigation straight to the page. */}
         <button
           type="button"
@@ -1620,7 +1817,12 @@ export default function Settings() {
         ) : null}
 
         <div className="settings-flex-body flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          <SettingsNav activeTab={activeTab} onSelectTab={selectSettingsTab} />
+          <SettingsNav
+            activeTab={activeTab}
+            onSelectTab={selectSettingsTab}
+            compact={compactShell}
+            profile={profileCard}
+          />
 
           <main ref={mainRef} className="settings-scroll-outer px-6 pt-6" aria-label="Settings content">
           {!snap ? (
@@ -1637,6 +1839,7 @@ export default function Settings() {
             secretByProvider={secretByProvider}
             setSecretByProvider={setSecretByProvider}
             onSaveKey={saveKey}
+            onClearKey={clearKey}
             chatVendor={chatVendor}
             chatKf={chatKf}
             chatKeySaved={chatKeySaved}
@@ -1644,6 +1847,30 @@ export default function Settings() {
             chatModel={chatModel}
             onPatchSnap={patchSnap}
             onSave={save}
+            onRetrievalChange={applyRetrievalSetting}
+            intelligenceFlags={intelligenceFlagsMeta.flags}
+            advancedGroupOrder={intelligenceFlagsMeta.advancedGroupOrder}
+            coreFlagKeys={intelligenceFlagsMeta.coreFlagKeys}
+            hindsightApiUrl={hindsightApiUrl}
+            onHindsightApiUrlChange={setHindsightApiUrl}
+            onHindsightApiUrlBlur={() => void save('hindsightApiUrl', hindsightApiUrl.trim())}
+            hindsightApiKey={hindsightApiKey}
+            onHindsightApiKeyChange={setHindsightApiKey}
+            onSaveHindsightApiKey={() => {
+              if (hindsightApiKey.trim() && hindsightApiKey !== '••••••••') {
+                void saveKey('hindsightApiKey', hindsightApiKey)
+                setHindsightApiKey('••••••••')
+              }
+            }}
+            hindsightKeySaved={!!keySetMap.hindsightApiKey}
+            onHindsightAutoStartChange={async (enabled) => {
+              patchSnap('hindsightAutoStartEnabled', enabled)
+              if (enabled) {
+                patchSnap('hindsightProvider', 'gateway')
+                await save('hindsightProvider', 'gateway')
+              }
+              await save('hindsightAutoStartEnabled', enabled)
+            }}
             chatOpts={chatOpts}
             onSyncModels={syncRemoteModelsFor}
             chatListLoading={chatListLoading}
@@ -1709,10 +1936,10 @@ export default function Settings() {
             onAnswerViewChange={applyOverlayAnswerView}
             overlayLiveTranscriptUi={overlayLiveTranscriptUi}
             onLiveTranscriptChange={applyLiveTranscriptPanel}
-            overlayTranscriptAutoScrollUi={overlayTranscriptAutoScrollUi}
-            onTranscriptAutoScrollChange={applyTranscriptAutoScroll}
             overlayAnswerPinToTopUi={overlayAnswerPinToTopUi}
             onAnswerPinToTopChange={applyAnswerPinToTop}
+            keepOverlaySizeUi={keepOverlaySizeUi}
+            onKeepOverlaySizeChange={applyKeepOverlaySize}
             openAtLoginUi={openAtLoginUi}
             onOpenAtLoginChange={applyOpenAtLogin}
             uiColorSchemeUi={uiColorSchemeUi}
@@ -1723,6 +1950,19 @@ export default function Settings() {
             onHideFromTaskbarChange={applyHideFromTaskbar}
             doNotSaveMeetingsEnabled={doNotSaveMeetingsEnabled}
             onDoNotSaveMeetingsChange={applyDoNotSaveMeetings}
+            processDisguiseMode={processDisguiseMode}
+            onProcessDisguiseModeChange={applyProcessDisguiseMode}
+            protectShortcutsEnabled={protectShortcutsEnabled}
+            onProtectShortcutsChange={applyProtectShortcuts}
+            assistAutoTriggerUi={assistAutoTriggerUi}
+            onAssistAutoTriggerChange={applyAssistAutoTrigger}
+            ambientChatEnabled={ambientChatEnabled}
+            onAmbientChatChange={applyAmbientChat}
+            onCheckForUpdates={checkForUpdatesFromGeneral}
+            questionDetectionUi={questionDetectionUi}
+            onQuestionDetectionChange={applyQuestionDetection}
+            questionDetectionEngineUi={questionDetectionEngineUi}
+            onQuestionDetectionEngineChange={applyQuestionDetectionEngine}
             stealthModeUi={stealthModeUi}
             onStealthModeChange={applyStealthMode}
             overlayW={overlayW}
