@@ -4,11 +4,27 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { flushSync } from 'react-dom'
 import { Eye, Glasses } from 'lucide-react'
-import StatusBar from './components/StatusBar'
 import ResponsePanel from './components/ResponsePanel'
 import InputBar from './components/InputBar'
-import SuggestionFooterBar from './components/SuggestionFooterBar'
-import { ACTION_CHIP_PRESETS } from './actionChipPresets'
+import ScreenshotChip from './components/ScreenshotChip'
+import ScreenshotQueueStrip, { getQueueSnapshot, subscribeQueue } from './components/ScreenshotQueueStrip'
+import { ACTION_CHIP_PRESETS, promptForChip } from './actionChipPresets'
+import { attachScreenshotsToAsk, chipBubbleText, WHAT_TO_SAY_TEXT } from './askAttachments'
+import {
+  isNothingToAnswerMessage,
+  needsLabelCard,
+  shouldDedupeTypedSubmit,
+  withHint,
+  withoutHints,
+  withNote,
+} from './overlayFlow'
+import {
+  WIDTH_TWEEN_MS,
+  canWiden,
+  createWidthController,
+  hasOpeningCodeFence,
+  wideWidthFor,
+} from './overlayWidthModel'
 import PastMeetingSearch from './components/PastMeetingSearch'
 import { parseSkillInvoke } from '../../lib/skillInvoke.js'
 import { resolveAskContextPriority } from '../../lib/askContextPriority.js'
@@ -20,6 +36,7 @@ import {
 } from '../../lib/rollingTranscriptState.js'
 import {
   consumeSegmentsThrough,
+  consumeSegmentsByIds,
   rebuildSpeechBufferFromSegments,
   lastSpeechTimestampFromSegments,
 } from '../../lib/transcriptConsume.js'
@@ -27,8 +44,10 @@ import RollingTranscript from './components/RollingTranscript'
 import AppIcon from '../shared/AppIcon'
 import { applyUiAccentTheme, normalizeUiAccentId } from '../shared/uiAccentThemes'
 import { createIpcShim } from '../shared/ipcShim'
+import { getSttTiming, setSttResponsiveness } from '../../lib/sttTiming.js'
 import { useOverlayBoundedRegions } from './useOverlayBoundedRegions'
 import { useOverlayMousePassthrough } from './useOverlayMousePassthrough'
+import { useOverlayHeightEngine } from './useOverlayHeightEngine'
 import { clearStreamPreview, setStreamPreviewText } from './streamPreviewStore.js'
 import {
   setLiveTranscriptSegments as pushLiveTranscriptSegments,
@@ -96,24 +115,15 @@ function pickFullerQuestion(bufferText, segsText) {
 }
 
 const ipc = createIpcShim()
-/** Inner status row height (px) — matches StatusBar `h-10` */
-const NOTCH_INNER_H = 40
-/** `.crystal-pill` 1px top + 1px bottom border */
-const NOTCH_BORDER_H = 2
-/** Outer notch pill height — must match `.crystal-notch-shell` and collapsed window height */
-const PILL_H = NOTCH_INNER_H + NOTCH_BORDER_H
-
-const STACK_GAP = 10
-/** Flex `gap` inside `.crystal-chrome-body` — space between the panel and the footer pills. */
-const FOOTER_STACK_GAP = 8
-/** Vertical footer pills below the answer panel when session is on.
- * Must match `.crystal-suggestion-footer` in index.css: pill heights 27+26+25+24
- * plus three 6px gaps between them = 120. */
-const SUGGESTION_FOOTER_H = 120
-/** Collapsed overlay window height (pill + 1px slack so bottom radius isn't clipped) */
-const COLLAPSED_H = PILL_H + 1
-/** Compact shell while the first-run audio consent card is shown (notch + gap + modal card). */
-const CONSENT_SHELL_H = PILL_H + STACK_GAP + 188
+/**
+ * The notch and the width button are their own windows now (renderer/overlay-aux, lib/overlayAux.cjs), so this window is
+ * the answer panel and nothing else: its height is the panel's height. These are only the heights it opens at before the
+ * height engine has measured the content.
+ */
+/** Window height while the first-run audio consent card is shown (the card itself is ~188px tall). */
+const CONSENT_SHELL_H = 188 + 12
+/** Window height while the panel mounts, before the height engine measures it and fits the window to the content. */
+const CONTENT_LAYOUT_H = 340
 const MIN_ASK_GAP_MS = 2000
 /** ~1.5s VAD slices — same cadence as 2026.11.01.03.01 (tighter slices felt choppy). */
 const STT_SLICE_MS = 1500
@@ -127,7 +137,9 @@ const STT_MAX_QUEUED_BATCHES_PER_CHANNEL = 4
 const MIN_WAV_BYTES = 6400
 const MIN_RECORDING_BYTES = 8192
 /** Ms of silence after last STT chunk before speech Assist may fire. */
-const SPEECH_STABILITY_MS = 2800
+// Match reference Auto Answer stability window (STABILITY_MS ≈ 900): wait for a short quiet
+// after the last final before firing rules-based auto-ask. AI detect uses its own debounce.
+const SPEECH_STABILITY_MS = 900
 /** Clear rolling speech buffer after this long without a new chunk. */
 const MAX_SPEECH_WINDOW_MS = 20000
 /** Fallback when question detection not loaded yet. */
@@ -150,14 +162,15 @@ const SPEECH_TRIGGER_LEAD_IN_MS = 150
 const SCREEN_ASSIST_COOLDOWN_MS = 4000
 /** Minimum ms between any auto Assist trigger (speech or screen). */
 const GLOBAL_TRIGGER_COOLDOWN_MS = 2000
-/** Cap on the pre-Ask STT flush so a wedged worker can never latch the Ask pipeline. */
-const ASK_FLUSH_TIMEOUT_MS = 2500
+/** Cap on the pre-Ask STT flush so a wedged worker can never latch the Ask pipeline (matches lib/sttConversationalHold.cjs). */
+const ASK_FLUSH_TIMEOUT_MS = 1500
 /**
  * Silence before speech-ended / “still hearing” UI for cloud+local STT.
  * Longer than NVIDIA’s own server VAD; avoids cutting scenario questions into pieces.
  * (nvidiaNimStt.js itself is unchanged.)
  */
-const SPEECH_ENDED_HOLD_MS = 1200
+// Silence before the overlay tells the STT a speaker stopped. Follows the Transcript speed setting (lib/sttTiming.cjs).
+const speechHoldMs = () => getSttTiming().speechEndedHoldMs
 /** Resolves when all flushes settle or the timeout elapses — never rejects, never hangs. */
 function settleWithinAskFlushTimeout(promises) {
   return Promise.race([
@@ -179,7 +192,7 @@ function capMessages(list) {
 const LIVE_TRANSCRIPT_UI_MS = 120
 
 const MAX_LIVE_SEGMENTS = 30
-/** Max utterance segments sent to the LLM (Cluely-style window). */
+/** Max utterance segments sent to the LLM. */
 const MAX_LLM_SEGMENTS = 4
 /** Tighter window for manual Ctrl+Enter asks. */
 const MAX_LLM_SEGMENTS_MANUAL = 3
@@ -271,7 +284,7 @@ function buildStructuredUserPrompt({ rawSpeech, micFallback, screenText, typedQu
     const parts = []
     if (hasTyped) parts.push(`## QUESTION\n${typedQ}`)
     parts.push(
-      '## TASK\nAnalyze the attached screenshot. Identify and fully answer the question, problem, or task visible on screen. If it is a coding or algorithm question, provide complete runnable solution code.',
+      '## TASK\nAnalyze the attached screenshot. Answer only a question, task, or message that is actually visible. If none is visible, reply with one sentence that there is nothing to answer. Do not invent one.',
     )
     if (audioCtx) parts.push(formatTranscriptForPrompt(audioCtx, { background: true }))
     if (screenBlock) parts.push(screenBlock)
@@ -308,10 +321,16 @@ function buildStructuredUserPrompt({ rawSpeech, micFallback, screenText, typedQu
     .join('\n\n')
 }
 
-function ResizeHandle({ edge, onResizeEnd, onResizeStart, onResizeStop }) {
+/**
+ * A drag handle on the panel's edge. The window around the panel is an envelope (main), so the geometry here is the
+ * PANEL's: its screen rectangle comes from the window's bounds plus where the panel is drawn in it. A width drag sends the
+ * new RESTING width (main re-makes the envelope around it) and moves the panel's own width live through onResizeLive.
+ */
+function ResizeHandle({ edge, onResizeEnd, onResizeStart, onResizeLive, onResizeWidth, onResizeStop }) {
   const handleMouseDown = useCallback((e) => {
     e.preventDefault()
     e.stopPropagation()
+    const panelEl = e.currentTarget.closest('[data-overlay-panel]')
     const startX = e.screenX
     const startY = e.screenY
     document.documentElement.classList.add('overlay-resizing')
@@ -322,6 +341,7 @@ function ResizeHandle({ edge, onResizeEnd, onResizeStart, onResizeStop }) {
     // and a listener added only after that IPC would never fire — leaving the overlay stuck in resize mode.
     let released = false
     let finished = false
+    let moved = false
     let onMove = null
     let activeFinish = null
     const onUp = () => {
@@ -341,12 +361,15 @@ function ResizeHandle({ edge, onResizeEnd, onResizeStart, onResizeStop }) {
       onResizeStop?.()
     }
 
-    Promise.resolve(ipc?.invoke('get-window-bounds'))
-      .then((bounds) => {
-        if (!bounds || released) {
+    Promise.resolve(ipc?.invoke('overlay:get-geometry'))
+      .then((geo) => {
+        const rect = panelEl?.getBoundingClientRect()
+        if (!geo?.window || !rect || released) {
           abortResize()
           return
         }
+        // The panel as it is drawn right now (wide or resting), in screen coordinates.
+        const bounds = { x: geo.window.x + rect.left, y: geo.window.y + rect.top, width: rect.width, height: geo.window.height }
         const right = bounds.x + bounds.width
         let pending = null
         let rafId = null
@@ -382,6 +405,11 @@ function ResizeHandle({ edge, onResizeEnd, onResizeStart, onResizeStop }) {
           }
 
           pending = { w: Math.round(w), h: Math.round(h), x: x != null ? Math.round(x) : null }
+          moved = true
+          // The panel itself takes the dragged width at once (the window follows through main).
+          if (edge !== 'bottom') onResizeWidth?.(pending.w)
+          // Height edges: the panel (not just the window) follows the drag, so it snaps with it like Natively's resize-drag.
+          if (edge === 'bottom' || edge === 'se' || edge === 'sw') onResizeLive?.(pending.h)
           if (rafId == null) rafId = requestAnimationFrame(flushPending)
         }
         activeFinish = () => {
@@ -392,16 +420,19 @@ function ResizeHandle({ edge, onResizeEnd, onResizeStart, onResizeStop }) {
           document.documentElement.classList.remove('overlay-resizing')
           ipc?.send('overlay-resize-end')
           onResizeStop?.()
-          ipc?.invoke('get-window-bounds').then((b) => {
-            if (b && b.height > COLLAPSED_H) onResizeEnd?.(b)
-          })
+          // A click on a handle that never moved changes nothing (it must not turn a wide panel into a resting one).
+          if (moved) {
+            ipc?.invoke('get-window-bounds').then((b) => {
+              if (b && b.height > 48) onResizeEnd?.(b, edge !== 'bottom')
+            })
+          }
           document.removeEventListener('mousemove', onMove)
           document.removeEventListener('mouseup', onUp)
         }
         document.addEventListener('mousemove', onMove)
       })
       .catch(() => abortResize())
-  }, [edge, onResizeEnd, onResizeStart, onResizeStop])
+  }, [edge, onResizeEnd, onResizeStart, onResizeLive, onResizeWidth, onResizeStop])
 
   const style =
     edge === 'right'
@@ -475,9 +506,10 @@ function TranscriptBarSlot({
       />
     )
   }
+  // `key` per phase: a phase change remounts the row so the dot pulses again (the pulse is finite on purpose; see index.css).
   if (sttLivePhase === 'transcribing') {
     return (
-      <div className="crystal-caption-phase">
+      <div key="phase-transcribing" className="crystal-caption-phase">
         <span className="crystal-caption-phase-dot" aria-hidden />
         <span className="crystal-caption-phase-label">Captions</span>
         <span className="crystal-caption-phase-sub">updating…</span>
@@ -486,7 +518,7 @@ function TranscriptBarSlot({
   }
   if (sttLivePhase === 'speech') {
     return (
-      <div className="crystal-caption-phase">
+      <div key="phase-speech" className="crystal-caption-phase">
         <span className="crystal-caption-phase-dot" aria-hidden />
         <span className="crystal-caption-phase-label">Hearing</span>
         <span className="crystal-caption-phase-sub">speech</span>
@@ -494,7 +526,7 @@ function TranscriptBarSlot({
     )
   }
   return (
-    <div className="crystal-caption-phase">
+    <div key="phase-listening" className="crystal-caption-phase">
       <span className="crystal-caption-phase-dot" aria-hidden />
       <span className="crystal-caption-phase-label">Listening</span>
       <span className="crystal-caption-phase-sub">
@@ -575,7 +607,7 @@ function emptySttPending() {
   return { blobs: [], accumulatedMs: 0, capturedAt: 0 }
 }
 
-/** Per-path RMS gate + gain — Natively native uses OS levels + adaptive RMS; browser path needs modest gain. */
+/** Per-path RMS gate + gain — OS levels + adaptive RMS; browser path needs modest gain. */
 const MIC_CAPTURE_PROFILES = {
   standard: {
     gain: 1.48,
@@ -626,7 +658,7 @@ function pathEnergyActive(stats, profile) {
 }
 
 /**
- * STT capture chain — Natively native path: resample only, no browser compressor.
+ * STT capture chain — resample only, no browser compressor.
  * Mic: HPF + light gain (preserves accent formants / consonants).
  */
 function buildVoiceCaptureChain(ctx, mediaStream, dest, profile, pathKind = 'mic') {
@@ -716,7 +748,7 @@ function withPreferredMicDevice(constraints, deviceId) {
 
 /**
  * Meeting STT: EC/NS off (preserves consonants for accents); AGC on so Windows mic level is usable.
- * Natively uses native CPAL — we approximate with browser AGC instead of heavy post-gain.
+ * Native capture uses CPAL — we approximate with browser AGC instead of heavy post-gain.
  */
 async function acquireMicMeetingStream() {
   const preferredMicId = String((await ipc?.invoke('get-store', 'preferredMicId')) || '').trim()
@@ -766,11 +798,12 @@ export default function App() {
   const [fontSize, setFontSize] = useState('medium')
   // InterviewMan: answer panel is always markdown (detailed). Response Format only affects the Ask prompt.
   const [answerStyle, setAnswerStyle] = useState('detailed')
-  const [overlayAnswerView, setOverlayAnswerView] = useState('latest')
+  // The thread keeps the whole session by default, like the Natively overlay; "latest" keeps only the newest exchange.
+  const [overlayAnswerView, setOverlayAnswerView] = useState('history')
   const [overlayTeleprompter, setOverlayTeleprompter] = useState(false)
   const [overlayFocusMode, setOverlayFocusMode] = useState(false)
   const [overlayLiveTranscriptEnabled, setOverlayLiveTranscriptEnabled] = useState(true)
-  const [overlayAnswerPinToTop, setOverlayAnswerPinToTop] = useState(true)
+  const [overlayAnswerPinToTop, setOverlayAnswerPinToTop] = useState(false)
   const [overlayAnswerAutoScroll, setOverlayAnswerAutoScroll] = useState(false)
   /** Retired with auto-answer — always false so ResponsePanel never follows the stream. */
   const [autoAnswerStream, setAutoAnswerStream] = useState(false)
@@ -824,12 +857,33 @@ export default function App() {
   const [panelResizing, setPanelResizing] = useState(false)
   const [showAudioConsent, setShowAudioConsent] = useState(false)
 
-  const notchRef = useRef(null)
   const chromePanelRef = useRef(null)
-  const footerRef = useRef(null)
+  /** The panel's wrapper: its width is what animates between the resting and the wide width. */
+  const panelShellRef = useRef(null)
   const consentRef = useRef(null)
+  /** The panel's RESTING width (what main sizes the window for). The wide width is only ever a CSS width inside it. */
+  const liveWidthRef = useRef(480)
+  /** The height last asked of the window by anything: a width move rides along at that height. */
+  const lastRequestedHeightRef = useRef(null)
+  const widthCtlRef = useRef(null)
+  const isWideRef = useRef(false)
+  const eagerFenceSeenRef = useRef(false)
+  /** Settings → Overlay → Keep overlay size (on by default). */
+  const keepOverlaySizeRef = useRef(true)
+  /** Counts the presses that start an answer on purpose; the thread follows the newest text again on each. */
+  const [askPressCount, setAskPressCount] = useState(0)
+  const [restWidth, setRestWidth] = useState(480)
+  const [isWide, setIsWide] = useState(false)
+  isWideRef.current = isWide
+  /**
+   * Whether the width button should exist. It is its own window beside the panel's top-right corner; main hides it
+   * when a narrow overlay would put it under the notch (lib/overlayAux.cjs).
+   */
+  const showWidthToggle = expanded && panelRevealed && messages.length > 0 && canWiden(restWidth)
+  /** The panel as drawn: the wide width while wide, else the resting width. Animated by a CSS transition. */
+  const panelWidthPx = isWide ? wideWidthFor(restWidth) : restWidth
   const boundedRegionRefs = useMemo(
-    () => [notchRef, chromePanelRef, footerRef, consentRef],
+    () => [chromePanelRef, consentRef],
     [],
   )
 
@@ -864,8 +918,17 @@ export default function App() {
   const handleAskRef = useRef(null)
   const msgId = useRef(0)
   const expandedSize = useRef({ w: 480, h: 580 })
-  /** Frozen expanded window height — never shrinks on session off so the notch stays put. */
-  const expandedWindowHeightRef = useRef(null)
+  /**
+   * Natively height model: the panel owns its height (`stackRef` is notch + panel at natural size, `viewportRef` the
+   * animated box around the answer scroller). A bottom-edge drag pins the window height as a ceiling until the next
+   * answer starts, then it is a floor.
+   */
+  const stackRef = useRef(null)
+  const viewportRef = useRef(null)
+  const pinnedHeightRef = useRef(null)
+  const pinIsCeilingRef = useRef(false)
+  /** Set once the height engine exists: forgets a dragged height (a new meeting starts from the automatic size). */
+  const resetHeightPinRef = useRef(null)
   const audioCtx = useRef(null)
   const energyIntervalRef = useRef(null)
   const energySampleRef = useRef(null)
@@ -925,6 +988,10 @@ export default function App() {
   const lastSpeechTimeRef = useRef(0)
   const lastChunkRef = useRef('')
   const assistAutoTriggerRef = useRef(false)
+  const ambientChatEnabledRef = useRef(false)
+  /** Ambient AI Chat is on: this session captures no audio, and the overlay says so instead of looking like it listens. */
+  const [ambientChatOn, setAmbientChatOn] = useState(false)
+  const [ambientNoticeDismissed, setAmbientNoticeDismissed] = useState(false)
   const overlayAnswerAutoScrollRef = useRef(false)
   /** Phone-parity mode: both Auto-answer + Auto-scroll on. */
   const isPhoneAutoParity = useCallback(
@@ -1002,7 +1069,14 @@ export default function App() {
   const speechTriggerDelayRef = useRef(null)
   const speechFailsafeIntervalRef = useRef(null)
   const isProcessingAskRef = useRef(false)
+  /** After STT stall, skip the 1.5s flush cap — reconnect cannot produce finals in time. */
+  const sttStallSkipFlushUntilRef = useRef(0)
   const lastAskTimeRef = useRef(0)
+  /** The last typed question and when it went, so a double Enter is one question. */
+  const lastTypedSubmitRef = useRef(null)
+  /** A typed question is replacing the answer that is streaming; the aborted answer is marked as replaced. */
+  const supersedingRef = useRef(false)
+  const supersedeNextAbortRef = useRef(false)
   /** Pause mic chunk processing while AI is streaming — prevents echo capture. */
   const micPausedForAskRef = useRef(false)
 
@@ -1029,12 +1103,7 @@ export default function App() {
   /** Matches the in-flight ask so the assistant/error bubble carries the same source label as the strip. */
   const activeTurnMetaRef = useRef(null)
   const [activeAskSource, setActiveAskSource] = useState(null)
-
-  const scrollBottom = useCallback(() => {
-    requestAnimationFrame(() => {
-      if (panelRef.current) panelRef.current.scrollTop = 0
-    })
-  }, [])
+  const [activeUsagePreviews, setActiveUsagePreviews] = useState([])
 
   const clearRollingSpeech = useCallback(() => {
     if (speechTriggerDelayRef.current != null) {
@@ -1178,12 +1247,8 @@ export default function App() {
     }
   }, [modeMenuOpen])
 
-  const consumeRollingSpeechThrough = useCallback((watermarkId) => {
-    if (speechTriggerDelayRef.current != null) {
-      clearTimeout(speechTriggerDelayRef.current)
-      speechTriggerDelayRef.current = null
-    }
-    const { remaining } = consumeSegmentsThrough(speechSegmentsRef.current, watermarkId)
+  /** Re-seat every rolling-speech ref on the segments that survive a consume. */
+  const applyRemainingSpeech = useCallback((remaining) => {
     speechSegmentsRef.current = remaining
     rollingByChannelRef.current = { mic: '', sys: '' }
     const bounded = trimBufferSmart(rebuildSpeechBufferFromSegments(remaining))
@@ -1209,7 +1274,29 @@ export default function App() {
     flushLiveTranscriptUi()
   }, [flushLiveTranscriptUi, flushRollingBarUi, syncMicTranscriptRefs])
 
+  const consumeRollingSpeechThrough = useCallback((watermarkId) => {
+    if (speechTriggerDelayRef.current != null) {
+      clearTimeout(speechTriggerDelayRef.current)
+      speechTriggerDelayRef.current = null
+    }
+    applyRemainingSpeech(consumeSegmentsThrough(speechSegmentsRef.current, watermarkId).remaining)
+  }, [applyRemainingSpeech])
+
+  /**
+   * After a successful manual Ask: drop exactly the speech that Ask used. Anything said while the answer was
+   * streaming (the interviewer's next question), and any sentence that was still interim at snapshot time, stays
+   * for the next Ask. This replaces the old wipe-everything clear.
+   */
+  const consumeRollingSpeechIds = useCallback((ids) => {
+    if (speechTriggerDelayRef.current != null) {
+      clearTimeout(speechTriggerDelayRef.current)
+      speechTriggerDelayRef.current = null
+    }
+    applyRemainingSpeech(consumeSegmentsByIds(speechSegmentsRef.current, ids).remaining)
+  }, [applyRemainingSpeech])
+
   const syncOverlayWindowSize = useCallback((w, h) => {
+    lastRequestedHeightRef.current = h
     pendingWindowResizeRef.current = { w, h }
     if (!resizePromiseRef.current) {
       resizePromiseRef.current = new Promise((resolve) => {
@@ -1254,6 +1341,40 @@ export default function App() {
     })
     return resizePromiseRef.current
   }, [])
+
+  /**
+   * Move between the resting and the wide width. The window never changes size for this: it is already as wide as
+   * the panel can get (main sizes it as the envelope), and the panel animates inside it with a CSS transition, the way
+   * Natively's does. A press mid-move just turns the animation round.
+   */
+  const moveWidthTo = useCallback((target) => {
+    setIsWide(target === 'wide' && canWiden(liveWidthRef.current))
+  }, [])
+  const moveWidthToRef = useRef(moveWidthTo)
+  moveWidthToRef.current = moveWidthTo
+
+  if (widthCtlRef.current == null) {
+    widthCtlRef.current = createWidthController({
+      onTarget: (target) => moveWidthToRef.current(target),
+      keepSize: () => keepOverlaySizeRef.current !== false,
+    })
+  }
+
+  /** The width button: flips between the two widths from whatever the reader sees now, and pins the pick. */
+  const onToggleWidth = useCallback(() => {
+    widthCtlRef.current?.toggle(isWideRef.current)
+  }, [])
+  /** Code in the answer scrolled into or out of view (ResponsePanel measures it). */
+  const onCodeVisibility = useCallback((state) => {
+    widthCtlRef.current?.codeVisibility(state)
+  }, [])
+
+  useEffect(
+    () => () => {
+      widthCtlRef.current?.dispose()
+    },
+    [],
+  )
 
   const isStillReadingAnswerAloud = useCallback(() => {
     if (!assistAutoTriggerRef.current) return false
@@ -1424,10 +1545,12 @@ export default function App() {
 
   useEffect(() => {
     if (!ipc) return
-    // Auto-answer retired — never enable from store.
-    assistAutoTriggerRef.current = false
-    ipc.invoke('get-store', 'assistAutoTrigger').then(() => {
-      assistAutoTriggerRef.current = false
+    ipc.invoke('get-store', 'assistAutoTrigger').then((v) => {
+      assistAutoTriggerRef.current = v === true
+    })
+    ipc.invoke('get-store', 'ambientChatEnabled').then((v) => {
+      ambientChatEnabledRef.current = v === true
+      setAmbientChatOn(v === true)
     })
     ipc.invoke('get-store', 'questionDetection').then((v) => {
       questionDetectionRef.current = v === 'low' || v === 'medium' ? v : 'high'
@@ -1436,6 +1559,7 @@ export default function App() {
     ipc.invoke('get-store', 'transcriptDurationSeconds').then((v) => {
       transcriptDurationRef.current = normalizeTranscriptDurationSeconds(v)
     })
+    ipc.invoke('get-store', 'sttResponsiveness').then((v) => setSttResponsiveness(v))
     ipc.invoke('get-store', 'questionDetectionEngine').then((v) => {
       detectionEngineRef.current = normalizeDetectionEngine(v)
     })
@@ -1443,10 +1567,37 @@ export default function App() {
       micSensitivityRef.current = v === 'boost' ? 'boost' : 'standard'
       syncMinSpeechThreshold()
     })
-    overlayAnswerAutoScrollRef.current = false
-    setOverlayAnswerAutoScroll(false)
+    ipc.invoke('get-store', 'overlayAnswerAutoScroll').then((v) => {
+      const on = v === true
+      overlayAnswerAutoScrollRef.current = on
+      setOverlayAnswerAutoScroll(on)
+    })
   }, [])
 
+  // Main Simple Auto Answer engine → overlay Ask (transcript-only, same path as hotkey Ask).
+  useEffect(() => {
+    if (!ipc) return undefined
+    const onDispatch = (_e, payload) => {
+      if (!sessionOnRef.current || !assistAutoTriggerRef.current) return
+      if (responseLockRef.current || isThinkingRef.current) return
+      const question = String(payload?.question || '').trim()
+      if (!question) return
+      lastSentSpeechRef.current = question
+      lastAutoQuestionRef.current = question
+      pendingFollowUpRef.current = ''
+      pendingFollowUpImmediateRef.current = false
+      speechBufferRef.current = question
+      handleAskRef.current?.(null, {
+        auto: true,
+        source: 'speech',
+        detected: { question, requiresPersonalInfo: null },
+      })
+    }
+    const unsub = ipc.on('auto-answer-dispatch', onDispatch)
+    return () => {
+      unsub?.()
+    }
+  }, [])
 
   const cancelStreamScroll = useCallback(() => {
     if (streamScrollRafRef.current != null) {
@@ -1504,6 +1655,9 @@ export default function App() {
     const onStart = (_, meta) => {
       cancelStreamScroll()
       cancelStreamPreviewFlush()
+      // A width the reader picked belongs to the answer it was picked on (unless Keep overlay size is on).
+      eagerFenceSeenRef.current = false
+      widthCtlRef.current?.streamStart()
       streamAccumRef.current = ''
       streamDomAcceptingRef.current = true
       clearStreamPreview()
@@ -1514,9 +1668,24 @@ export default function App() {
         meta && typeof meta === 'object' && typeof meta.screenContext === 'string'
           ? meta.screenContext
           : ''
+      const sourceBadges =
+        meta && typeof meta === 'object' && Array.isArray(meta.sourceBadges)
+          ? meta.sourceBadges.filter((b) => typeof b === 'string' && b.trim()).slice(0, 6)
+          : []
+      const usagePreviews =
+        meta && typeof meta === 'object' && Array.isArray(meta.usagePreviews)
+          ? meta.usagePreviews.filter((u) => typeof u === 'string' && u.startsWith('data:image')).slice(0, 4)
+          : []
+      // The screenshots this ask used go on the user's own bubble (thumbnails above the text, "What should I say about
+      // this?" when nothing was typed). The answer bubble no longer repeats them.
+      if (usagePreviews.length > 0) {
+        setMessages((m) => capMessages(attachScreenshotsToAsk(m, usagePreviews, () => ++msgId.current)))
+      }
       activeTurnMetaRef.current = {
         ...(activeTurnMetaRef.current || {}),
         askSource,
+        sourceBadges,
+        usagePreviews: [],
         ...(screenContext ? { screenContext } : {}),
       }
       if (assistAutoTriggerRef.current && lastAskWasAutoRef.current !== true) {
@@ -1547,6 +1716,7 @@ export default function App() {
       openPanel()
       setAutoAnswerStream(lastAskWasAutoRef.current === true)
       setActiveAskSource(askSource)
+      setActiveUsagePreviews([])
       if (heardQuestion) {
         setMessages((m) =>
           capMessages([
@@ -1561,8 +1731,15 @@ export default function App() {
     }
     const onToken = (_, t) => {
       appendTokenToStreamDom(t)
+      // A code fence starting to stream opens the overlay wide right away, before the block is on screen.
+      if (!eagerFenceSeenRef.current && typeof t === 'string' && /[`~]/.test(t) && hasOpeningCodeFence(streamAccumRef.current)) {
+        eagerFenceSeenRef.current = true
+        widthCtlRef.current?.eagerExpand()
+      }
     }
-    const commit = () => {
+    // `aborted` marks the committed bubble as cut short by Stop; the text itself stays exactly what streamed.
+    // `superseded` marks an answer that a newly typed question replaced (a quiet footnote, not "Stopped").
+    const commit = ({ aborted = false, superseded = false } = {}) => {
       if (commitLockRef.current) return
       commitLockRef.current = true
       try {
@@ -1676,14 +1853,21 @@ export default function App() {
                 id: ++msgId.current,
                 askSource: turnMeta?.askSource,
                 screenContext: turnMeta?.screenContext || null,
+                sourceBadges: Array.isArray(turnMeta?.sourceBadges) ? turnMeta.sourceBadges : [],
+                usagePreviews: Array.isArray(turnMeta?.usagePreviews) ? turnMeta.usagePreviews : [],
                 ...(isDuplicateRepeat ? { duplicateRepeat: true } : {}),
+                ...(aborted ? { aborted: true } : {}),
+                ...(aborted && superseded ? { superseded: true } : {}),
               },
             ]),
           )
         }
       } finally {
+        // A "still working" line belongs to the answer it waited on; it leaves with it.
+        setMessages((m) => withoutHints(m))
         activeTurnMetaRef.current = null
         setActiveAskSource(null)
+        setActiveUsagePreviews([])
         clearStreamPreview()
         commitLockRef.current = false
       }
@@ -1713,10 +1897,9 @@ export default function App() {
       if (lastAskWasAutoRef.current) {
         pushLiveTranscriptSegments([...speechSegmentsRef.current])
         pushRollingBar({ ...rollingBarDisplayRef.current })
-      } else {
-        // Ctrl+Enter / typed ask: always clear the live transcript, even if Auto-answer is on.
-        clearRollingSpeech()
       }
+      // Ctrl+Enter / typed ask: the transcript is consumed in handleAsk once the Ask has succeeded (only the speech
+      // it used), so a failed or aborted Ask keeps its speech for a retry and speech heard mid-answer survives.
       requestAnimationFrame(() => {
         setIsThinking(false)
         // InterviewMan: skip detect while Generating Answer, then judge the rolling tail
@@ -1733,7 +1916,7 @@ export default function App() {
       responseLockRef.current = false
       isProcessingAskRef.current = false
       micPausedForAskRef.current = false
-      commit()
+      commit({ aborted: true, superseded: supersedeNextAbortRef.current })
     }
     const onError = (_, msg) => {
       cancelStreamScroll()
@@ -1750,8 +1933,17 @@ export default function App() {
       const turnMeta = activeTurnMetaRef.current
       activeTurnMetaRef.current = null
       setActiveAskSource(null)
-      setMessages((m) => capMessages([...m, { role: 'error', text: msg, id: ++msgId.current, askSource: turnMeta?.askSource }]))
-      scrollBottom()
+      setActiveUsagePreviews([])
+      if (isNothingToAnswerMessage(msg)) {
+        // Nothing was asked yet: not a failure, so a quiet note in main's own words (no red bubble, no retry).
+        setMessages((m) =>
+          capMessages(withNote(withoutHints(m), 'noneYet', () => ++msgId.current, { text: String(msg).trim() })),
+        )
+      } else {
+        setMessages((m) =>
+          capMessages([...withoutHints(m), { role: 'error', text: msg, id: ++msgId.current, askSource: turnMeta?.askSource }]),
+        )
+      }
     }
     const onClear = () => {
       cancelStreamScroll()
@@ -1760,7 +1952,9 @@ export default function App() {
       streamAccumRef.current = ''
       activeTurnMetaRef.current = null
       setActiveAskSource(null)
+      setActiveUsagePreviews([])
       setMessages([])
+      widthCtlRef.current?.reset()
       syncMicTranscriptRefs('')
       clearRollingSpeech()
       // A cleared conversation forgets what was answered, so the same question can be answered again.
@@ -1782,16 +1976,19 @@ export default function App() {
       setIsThinking(false)
     }
     const onNoOutput = () => {
-      /* Preserve overlay content; thinking state ends via ai-thinking false → commit. */
+      // Nothing came back and nothing failed: say so quietly (thinking state still ends via ai-thinking false).
+      setMessages((m) => capMessages(withNote(withoutHints(m), 'noneYet', () => ++msgId.current)))
     }
-    const onTrigger = () => {
+    // Ctrl+Enter — process screenshot queue / ask. No live capture (use Ctrl+H first for screen).
+    const onTrigger = (_, payload) => {
       if (!sessionOnRef.current) return
-      handleAskRef.current?.(null, { bypassCaptureCooldown: true, visionAsk: true })
-      openPanel()
-    }
-    const onTriggerNoScreen = () => {
-      if (!sessionOnRef.current) return
-      handleAskRef.current?.(null, { bypassCaptureCooldown: true, noScreen: true })
+      const directCapture = payload?.directCapture === true
+      handleAskRef.current?.(null, {
+        bypassCaptureCooldown: true,
+        screenPolicy: directCapture ? 'direct' : 'queue',
+        visionAsk: true,
+        directCapture,
+      })
       openPanel()
     }
     const onFollowUp = () => {
@@ -1814,17 +2011,16 @@ export default function App() {
     ipc.on('ai-error', onError)
     ipc.on('clear-conversation', onClear)
     ipc.on('trigger-ask-ai', onTrigger)
-    ipc.on('trigger-ask-ai-no-screen', onTriggerNoScreen)
     ipc.on('trigger-follow-up', onFollowUp)
     ipc.on('overlay:focus-input', onFocusInput)
 
     return () => {
       cancelStreamScroll()
-      ;['ai-start', 'ai-token', 'ai-thinking', 'ai-aborted', 'ai-no-output', 'ai-error', 'clear-conversation', 'trigger-ask-ai', 'trigger-ask-ai-no-screen', 'trigger-follow-up', 'overlay:focus-input'].forEach((ch) =>
+      ;['ai-start', 'ai-token', 'ai-thinking', 'ai-aborted', 'ai-no-output', 'ai-error', 'clear-conversation', 'trigger-ask-ai', 'trigger-follow-up', 'overlay:focus-input'].forEach((ch) =>
         ipc.removeAllListeners(ch),
       )
     }
-  }, [scrollBottom, cancelStreamScroll, appendTokenToStreamDom, clearRollingSpeech])
+  }, [cancelStreamScroll, appendTokenToStreamDom, clearRollingSpeech])
 
   useEffect(() => {
     if (!ipc) return
@@ -1838,12 +2034,12 @@ export default function App() {
     answerStyleRef.current = 'detailed'
     setAnswerStyle('detailed')
     ipc.invoke('get-store', 'overlayAnswerView').then((v) =>
-      setOverlayAnswerView(v === 'history' ? 'history' : 'latest'),
+      setOverlayAnswerView(v === 'latest' ? 'latest' : 'history'),
     )
     ipc.invoke('get-store', 'overlayTeleprompter').then((v) => setOverlayTeleprompter(v === true))
     ipc.invoke('get-store', 'overlayFocusMode').then((v) => setOverlayFocusMode(v === true))
     ipc.invoke('get-store', 'overlayLiveTranscriptEnabled').then((v) => setOverlayLiveTranscriptEnabled(v !== false))
-    ipc.invoke('get-store', 'overlayAnswerPinToTop').then((v) => setOverlayAnswerPinToTop(v !== false))
+    ipc.invoke('get-store', 'overlayAnswerPinToTop').then((v) => setOverlayAnswerPinToTop(v === true))
     ipc.invoke('get-store', 'globalMeetingSearchEnabled').then((v) => setGlobalMeetingSearchEnabled(v === true))
     ipc.invoke('get-store', 'overlayMousePassthroughEnabled').then((v) =>
       setOverlayMousePassthrough(v === true),
@@ -1851,17 +2047,18 @@ export default function App() {
     ipc.invoke('get-store', 'sttMode').then((m) => {
       sttModeRef.current = m === 'cloud' ? 'cloud' : 'local'
     })
+    ipc.invoke('get-store', 'keepOverlaySize').then((v) => {
+      keepOverlaySizeRef.current = v !== false
+    })
     ipc.invoke('get-window-bounds').then((b) => {
-      if (b && b.height > COLLAPSED_H) expandedSize.current = { w: b.width, h: b.height }
+      // The panel's rectangle: its width is the resting width, its height the window's (the panel is all of it).
+      if (b && b.height > 48) expandedSize.current = { w: b.width, h: b.height }
       if (b) windowBoundsRef.current = b
+      liveWidthRef.current = expandedSize.current.w
+      setRestWidth(expandedSize.current.w)
     })
-    // Defer collapse until after first paint — avoids Chromium WidgetHost IPC races at startup.
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        void syncOverlayWindowSize(expandedSize.current.w, COLLAPSED_H)
-      })
-    })
-  }, [syncOverlayWindowSize])
+    // Nothing to collapse at start: the panel is folded until a session opens it, and a folded panel is invisible.
+  }, [])
 
   useEffect(() => {
     if (!ipc) return
@@ -1878,6 +2075,7 @@ export default function App() {
   useEffect(() => {
     if (!ipc) return
     const onDisplay = (_, p) => {
+      if (typeof p?.sttResponsiveness === 'string') setSttResponsiveness(p.sttResponsiveness)
       if (p?.overlayFontSize === 'small' || p?.overlayFontSize === 'medium' || p?.overlayFontSize === 'large') {
         setFontSize(p.overlayFontSize)
       }
@@ -1915,11 +2113,37 @@ export default function App() {
         detectUnavailableUntilRef.current = 0
         detectFailStreakRef.current = 0
       }
-      if (p?.width != null && p?.height != null) expandedSize.current = { w: p.width, h: p.height }
+      if (p?.width != null && p?.height != null) {
+        // Settings set a new width: main has put the window at it, so it is the resting width now.
+        expandedSize.current = { w: p.width, h: p.height }
+        liveWidthRef.current = p.width
+        setRestWidth(p.width)
+        setIsWide(false)
+        widthCtlRef.current?.reset({ silent: true })
+      }
+      if (p?.keepOverlaySize != null) keepOverlaySizeRef.current = p.keepOverlaySize !== false
+      if (p?.ambientChatEnabled != null) {
+        ambientChatEnabledRef.current = p.ambientChatEnabled === true
+        setAmbientChatOn(p.ambientChatEnabled === true)
+        if (p.ambientChatEnabled !== true) setAmbientNoticeDismissed(false)
+      }
       if (p?.assistAutoTrigger != null) {
-        assistAutoTriggerRef.current = false
-        lastAskWasAutoRef.current = false
-        setAutoAnswerStream(false)
+        const next = p.assistAutoTrigger === true
+        const wasOn = assistAutoTriggerRef.current === true
+        assistAutoTriggerRef.current = next
+        if (!next) {
+          lastAskWasAutoRef.current = false
+          setAutoAnswerStream(false)
+          if (wasOn) {
+            detectSchedulerRef.current?.reset()
+            detectionCoordinatorRef.current?.reset?.()
+          }
+        }
+      }
+      if (p?.overlayAnswerAutoScroll != null) {
+        const on = p.overlayAnswerAutoScroll === true
+        overlayAnswerAutoScrollRef.current = on
+        setOverlayAnswerAutoScroll(on)
       }
       if (p?.micSensitivity === 'boost' || p?.micSensitivity === 'standard') {
         micSensitivityRef.current = p.micSensitivity
@@ -1937,28 +2161,64 @@ export default function App() {
 
   expandedRef.current = expanded
 
+  /**
+   * Natively expansion: the window leads and the panel eases into it (see useOverlayHeightEngine). The engine owns
+   * every height report while the panel is shown; this hook only tells it which window width to report with.
+   */
+  const reportWindowHeight = useCallback(
+    (h) => syncOverlayWindowSize(liveWidthRef.current, h),
+    [syncOverlayWindowSize],
+  )
+  const heightEngine = useOverlayHeightEngine({
+    active: expanded && panelRevealed,
+    isThinking,
+    panelResizingRef,
+    stackRef,
+    viewportRef,
+    scrollRef: panelRef,
+    reportWindowHeight,
+    windowBoundsRef,
+    pinnedHeightRef,
+    pinIsCeilingRef,
+    refitKey: messages.length,
+    keepSizeRef: keepOverlaySizeRef,
+  })
+  resetHeightPinRef.current = () => heightEngine.clearPin()
+
+  // Width CSS tween + height engine tween both count as transitionInFlight (Natively: do not re-arm mid-layout).
+  const widthTweenUntilRef = useRef(0)
+  useEffect(() => {
+    widthTweenUntilRef.current = Date.now() + WIDTH_TWEEN_MS + 40
+  }, [isWide])
+  const getTransitionInFlight = useCallback(
+    () => heightEngine.isTransitionInFlight() || Date.now() < widthTweenUntilRef.current,
+    [heightEngine],
+  )
+
   useEffect(() => {
     if (!ipc) return
-    const w = expandedSize.current.w
+    // The resting width: the window is its envelope, so a folded or opening panel never changes the window's width.
+    const w = liveWidthRef.current
 
     if (!expanded) {
-      expandedWindowHeightRef.current = null
-      void syncOverlayWindowSize(w, COLLAPSED_H)
+      // Hide / Show keeps a height the reader dragged when Keep overlay size is on.
+      // The window itself stays as it is: a folded panel is just invisible, and the notch is another window.
+      if (keepOverlaySizeRef.current === false) heightEngine.clearPin()
       return
     }
 
     if (!panelRevealed) {
-      // Compact consent shell — size for the notch + small card, not the full panel.
+      if (keepOverlaySizeRef.current === false) {
+        pinnedHeightRef.current = null
+        pinIsCeilingRef.current = false
+      }
+      // Compact consent shell — size for the small card, not the full panel.
       if (showAudioConsent) void syncOverlayWindowSize(w, CONSENT_SHELL_H)
-      return
+      // Open far enough for the panel to lay out; the engine then fits the window to the real content.
+      else void syncOverlayWindowSize(w, CONTENT_LAYOUT_H)
     }
-
-    const minExpandedH = PILL_H + STACK_GAP + 220 + 8
-    const footerExtra = sessionOn ? FOOTER_STACK_GAP + SUGGESTION_FOOTER_H : 0
-    const needed = Math.max(expandedSize.current.h, minExpandedH + footerExtra)
-    expandedWindowHeightRef.current = Math.max(expandedWindowHeightRef.current ?? 0, needed)
-    void syncOverlayWindowSize(w, expandedWindowHeightRef.current)
-  }, [expanded, sessionOn, panelRevealed, showAudioConsent, syncOverlayWindowSize])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded, panelRevealed, showAudioConsent, syncOverlayWindowSize])
 
   useEffect(() => {
     if (!ipc) return
@@ -1971,6 +2231,9 @@ export default function App() {
       detectUnavailableUntilRef.current = 0
       detectFailStreakRef.current = 0
       if (active) {
+        // A new meeting starts from the resting size: a width or height set in the last one does not carry over.
+        widthCtlRef.current?.reset()
+        resetHeightPinRef.current?.()
         startMicRef.current()
         bypassCaptureOnceRef.current = true
         openPanel()
@@ -1990,6 +2253,34 @@ export default function App() {
     })
     return () => unsub?.()
   }, [openPanel])
+
+  useEffect(() => {
+    if (!ipc) return
+    const onSttStall = () => {
+      sttStallSkipFlushUntilRef.current = Date.now() + 45000
+    }
+    const onSttStallRecover = (payload) => {
+      sttStallSkipFlushUntilRef.current = Date.now() + 45000
+      if (payload?.ok === false) return
+      if (ambientChatEnabledRef.current) return
+      if (!sessionOnRef.current || !isListening.current) return
+      // The engines were already restarted in main and keep receiving this capture's audio. Tearing the capture down
+      // as well rebuilds the audio graph and re-queries the desktop (a visible flicker of the live transcript) for
+      // nothing, unless the capture itself is dead. A dead capture is the case that needs the restart.
+      const captureAlive = Date.now() - (lastPcmSentAtRef.current || 0) < 3000
+      if (captureAlive) return
+      try {
+        stopMicCaptureOnly()
+      } catch (_) {}
+      void startMicRef.current?.()
+    }
+    const unsub = ipc.on('stt-stall', onSttStall)
+    const unsubRecover = ipc.on('stt-stall-recover', onSttStallRecover)
+    return () => {
+      unsub?.()
+      unsubRecover?.()
+    }
+  }, [])
 
   useEffect(() => {
     if (!ipc) return
@@ -2032,7 +2323,9 @@ export default function App() {
       streamAccumRef.current = ''
       activeTurnMetaRef.current = null
       setActiveAskSource(null)
+      setActiveUsagePreviews([])
       setMessages([])
+      widthCtlRef.current?.reset()
       setIsThinking(false)
       syncMicTranscriptRefs('')
       clearRollingSpeech()
@@ -2092,6 +2385,7 @@ export default function App() {
       processTranscribedTextRef.current?.(payload.text, channel, {
         isFinal: !!payload.isFinal,
         capturedAt: payload.capturedAt,
+        speakerIndex: payload.speaker,
       })
     }
     const unsubStream = ipc.on('streaming-stt:transcript', onStreamingStt)
@@ -2235,6 +2529,11 @@ export default function App() {
   async function startMic() {
     if (startMicInFlightRef.current) return
     if ((await ipc?.invoke('get-store', 'audioEnabled')) === false) return
+    if (ambientChatEnabledRef.current === true) {
+      isListening.current = true
+      emit('mic-status', { active: true, ambient: true })
+      return
+    }
 
     // Zombie state: flag says listening but all expected capture paths died.
     if (isListening.current) {
@@ -2333,7 +2632,7 @@ export default function App() {
       setSttPhaseIfChanged('idle')
 
       if (localStt) {
-        // Model load is async inside stream-start; PCM taps attach immediately (Natively write()-while-loading).
+        // Model load is async inside stream-start; PCM taps attach immediately (write()-while-loading).
         void ipc?.invoke('local-stt:stream-start').catch((e) => {
           console.warn('[local-stt] stream-start:', e?.message || e)
         })
@@ -2420,9 +2719,13 @@ export default function App() {
         }
         if (sttMainProcessRef.current && sttModeRef.current === 'cloud') {
           for (const k of ['mic', 'sys']) {
-            const active = Date.now() - (pathSpeechAtRef.current[k] || 0) < SPEECH_ENDED_HOLD_MS
-            if (active) pathWasSpeechRef.current[k] = true
-            else if (pathWasSpeechRef.current[k]) {
+            const active = Date.now() - (pathSpeechAtRef.current[k] || 0) < speechHoldMs()
+            if (active) {
+              if (!pathWasSpeechRef.current[k]) {
+                ipc?.send('speech-edge:note', { channel: k, speaking: true, atMs: Date.now() })
+              }
+              pathWasSpeechRef.current[k] = true
+            } else if (pathWasSpeechRef.current[k]) {
               pathWasSpeechRef.current[k] = false
               ipc?.send('streaming-stt:speech-ended', { channel: k })
             }
@@ -2430,9 +2733,13 @@ export default function App() {
         }
         if (sttModeRef.current === 'local') {
           for (const k of ['mic', 'sys']) {
-            const active = Date.now() - (pathSpeechAtRef.current[k] || 0) < SPEECH_ENDED_HOLD_MS
-            if (active) pathWasSpeechRef.current[k] = true
-            else if (pathWasSpeechRef.current[k]) {
+            const active = Date.now() - (pathSpeechAtRef.current[k] || 0) < speechHoldMs()
+            if (active) {
+              if (!pathWasSpeechRef.current[k]) {
+                ipc?.send('speech-edge:note', { channel: k, speaking: true, atMs: Date.now() })
+              }
+              pathWasSpeechRef.current[k] = true
+            } else if (pathWasSpeechRef.current[k]) {
               pathWasSpeechRef.current[k] = false
               ipc?.send('local-stt:speech-ended', { channel: k })
             }
@@ -2440,11 +2747,11 @@ export default function App() {
         }
 
         const speechRecent =
-          Date.now() - (pathSpeechAtRef.current.mic || 0) < SPEECH_ENDED_HOLD_MS ||
-          Date.now() - (pathSpeechAtRef.current.sys || 0) < SPEECH_ENDED_HOLD_MS
+          Date.now() - (pathSpeechAtRef.current.mic || 0) < speechHoldMs() ||
+          Date.now() - (pathSpeechAtRef.current.sys || 0) < speechHoldMs()
         const paths = audioPathsRef.current || {}
-        setMicCaptureActiveIfChanged(!!paths.hasMic && Date.now() - (pathSpeechAtRef.current.mic || 0) < SPEECH_ENDED_HOLD_MS)
-        setSysCaptureActiveIfChanged(!!paths.hasSys && Date.now() - (pathSpeechAtRef.current.sys || 0) < SPEECH_ENDED_HOLD_MS)
+        setMicCaptureActiveIfChanged(!!paths.hasMic && Date.now() - (pathSpeechAtRef.current.mic || 0) < speechHoldMs())
+        setSysCaptureActiveIfChanged(!!paths.hasSys && Date.now() - (pathSpeechAtRef.current.sys || 0) < speechHoldMs())
         if (speechRecent && sttTranscribingCountRef.current === 0) setSttPhaseIfChanged('speech')
         else if (sttTranscribingCountRef.current > 0) setSttPhaseIfChanged('transcribing')
         else if (!speechRecent) setSttPhaseIfChanged('idle')
@@ -2555,7 +2862,7 @@ export default function App() {
     isListening.current = false
     sttSessionGenerationRef.current += 1
     if (sttModeRef.current === 'local') {
-      // Session stop drains on main first; mid-session never kill STT (Natively keeps write() path hot).
+      // Session stop drains on main first; mid-session never kill STT (keeps write() path hot).
       if (!sessionOnRef.current) {
         void ipc?.invoke('local-stt:stop').catch(() => {})
       }
@@ -2584,7 +2891,7 @@ export default function App() {
   }
 
   /** Post-processing after STT: speaker tagging, rolling buffer, live segments, AI trigger. */
-  function processTranscribedText(text, audioPathKey, { isFinal = true, capturedAt = 0 } = {}) {
+  function processTranscribedText(text, audioPathKey, { isFinal = true, capturedAt = 0, speakerIndex = null } = {}) {
     const trimmedChunk = text.trim()
     if (!trimmedChunk) return
 
@@ -2594,6 +2901,10 @@ export default function App() {
     if (audioPathKey === 'mic') { speaker = 'me'; lastSpeakerRef.current = 'me' }
     else if (audioPathKey === 'sys') { speaker = 'other'; lastSpeakerRef.current = 'other' }
     else { speaker = assignChunkSpeaker(trimmedChunk, silenceBeforeMs, lastSpeakerRef) }
+    const diarizedLabel =
+      audioPathKey === 'sys' && Number.isFinite(Number(speakerIndex))
+        ? `Speaker ${Number(speakerIndex) + 1}`
+        : null
 
     if (audioPathKey === 'mic' && shouldIgnoreMicTranscript(trimmedChunk)) {
       // Keep the caption (InterviewMan always writes the transcript). Do not ask the detector
@@ -2654,7 +2965,7 @@ export default function App() {
       }
     }
     let readbackDrop = false
-    const roleTag = speaker === 'me' ? 'Me' : 'Participant'
+    const roleTag = diarizedLabel || (speaker === 'me' ? 'Me' : 'Participant')
     const labeled = `${roleTag}: ${speechChunk}`
     const segmentMeta = { channel: audioPathKey, capturedAt: Number(capturedAt) || tChunk }
 
@@ -2664,12 +2975,24 @@ export default function App() {
       updateRollingBarForPath(audioPathKey, barChunk, { isFinal: false, speaker })
       emit('transcript-updated', { latest: `${labeled} …`, full: micTranscriptRef.current })
       const speechRecent =
-        Date.now() - (pathSpeechAtRef.current.mic || 0) < SPEECH_ENDED_HOLD_MS ||
-        Date.now() - (pathSpeechAtRef.current.sys || 0) < SPEECH_ENDED_HOLD_MS
+        Date.now() - (pathSpeechAtRef.current.mic || 0) < speechHoldMs() ||
+        Date.now() - (pathSpeechAtRef.current.sys || 0) < speechHoldMs()
       if (speechRecent) setSttPhaseIfChanged('transcribing')
       if (assistAutoTriggerRef.current && detectionEngineRef.current === 'ai') {
-        const rolling = [micTranscriptRef.current, labeled].filter(Boolean).join('\n')
-        detectSchedulerRef.current?.interim(clipTranscriptTail(rolling, transcriptDurationRef.current))
+        // Simple Auto Answer (main): interviewer interims. Mic still uses local detect scheduler.
+        if (audioPathKey === 'sys' || speaker === 'other') {
+          void ipc?.invoke('auto-answer:ingest', {
+            text: speechChunk,
+            final: false,
+            speaker: 'interviewer',
+            sttProvider: sttModeRef.current || 'unknown',
+            punctuationSource: 'unknown',
+            timestamp: Date.now(),
+          })
+        } else {
+          const rolling = [micTranscriptRef.current, labeled].filter(Boolean).join('\n')
+          detectSchedulerRef.current?.interim(clipTranscriptTail(rolling, transcriptDurationRef.current))
+        }
       }
       return
     }
@@ -2715,9 +3038,23 @@ export default function App() {
     emit('transcript-updated', { latest: labeled, full: combined })
 
     if (assistAutoTriggerRef.current && detectionEngineRef.current === 'ai') {
-      const turns = autoDetectLines(speechSegmentsRef.current)
-      const raw = turns.length ? turns.join('\n') : `Participant: ${speechBufferRef.current}`
-      detectSchedulerRef.current?.endpoint(clipTranscriptTail(raw, transcriptDurationRef.current))
+      const interviewerFinal = audioPathKey === 'sys' || speaker === 'other'
+      if (interviewerFinal) {
+        // Order: STT final → engine ingest → quiet/endpoint → judge → dispatch → Ask → overlay stream.
+        void ipc?.invoke('auto-answer:ingest', {
+          text: speechChunk,
+          final: true,
+          speaker: 'interviewer',
+          sttProvider: sttModeRef.current || 'unknown',
+          punctuationSource: 'unknown',
+          timestamp: Date.now(),
+        })
+        void ipc?.invoke('auto-answer:endpoint')
+      } else {
+        const turns = autoDetectLines(speechSegmentsRef.current)
+        const raw = turns.length ? turns.join('\n') : `Participant: ${speechBufferRef.current}`
+        detectSchedulerRef.current?.endpoint(clipTranscriptTail(raw, transcriptDurationRef.current))
+      }
     }
     maybeTriggerAIRef.current?.({ fromFinal: true })
   }
@@ -2776,8 +3113,8 @@ export default function App() {
       if (sttQueueRef.current[key].length) void drainSttQueue(key)
       if (sttTranscribingCountRef.current === 0) {
         const speechRecent =
-          Date.now() - (pathSpeechAtRef.current.mic || 0) < SPEECH_ENDED_HOLD_MS ||
-          Date.now() - (pathSpeechAtRef.current.sys || 0) < SPEECH_ENDED_HOLD_MS
+          Date.now() - (pathSpeechAtRef.current.mic || 0) < speechHoldMs() ||
+          Date.now() - (pathSpeechAtRef.current.sys || 0) < speechHoldMs()
         setSttPhaseIfChanged(speechRecent ? 'speech' : 'idle')
       }
     }
@@ -3142,27 +3479,15 @@ export default function App() {
    */
   const handleAsk = useCallback(
     (q, opts = {}) => {
-      // Auto-answer permanently disabled — ignore auto triggers from leftover schedulers.
-      if (opts.auto === true) return false
-      const isAuto = false
+      const isAuto = opts.auto === true
       const isScreenRead = opts.source === 'screen-read' || opts.source === 'screen'
       const assistSource = isScreenRead
         ? 'screen'
         : opts.source === 'speech-failsafe'
           ? 'speech-failsafe'
           : 'speech'
-      const isAutoSpeech = false
-      const detectedQuestion = ''
-      lastAskWasAutoRef.current = false
-      if (responseLockRef.current) {
-        if (import.meta.env.DEV) console.log('BLOCKED: response in-flight')
-        return false
-      }
-      if (isThinkingRef.current) {
-        if (import.meta.env.DEV) console.log('BLOCKED: already processing')
-        return false
-      }
-      if (isProcessingAskRef.current) return false
+      const isAutoSpeech = isAuto && assistSource !== 'screen'
+      const detectedQuestion = isAutoSpeech ? String(opts.detected?.question || '').trim() : ''
       let trimmed = q?.trim() || null
       let skillSlug = opts.skillSlug || null
       const skillInvoke = trimmed ? parseSkillInvoke(trimmed) : null
@@ -3172,11 +3497,68 @@ export default function App() {
       }
       const hasText = !!(trimmed && trimmed.length > 0)
       if (!sessionOnRef.current) return false
-      if (!isAuto && Date.now() - lastAskTimeRef.current < MIN_ASK_GAP_MS) return false
+
+      // A question typed while an answer streams is allowed: it replaces that answer (the old one keeps what it had
+      // written, marked as replaced). Any other press that finds an answer in flight is refused, but never silently.
+      const busy = responseLockRef.current || isThinkingRef.current || isProcessingAskRef.current
+      const isTypedAsk = !isAuto && opts.source === 'typed' && hasText
+      if (isTypedAsk && !opts.afterSupersede && !opts.retry) {
+        // The same text sent twice in a moment (a double Enter) is one question.
+        const lastTyped = lastTypedSubmitRef.current
+        if (
+          shouldDedupeTypedSubmit({
+            text: trimmed,
+            lastText: lastTyped?.text ?? null,
+            lastAtMs: lastTyped?.atMs ?? null,
+            nowMs: Date.now(),
+          })
+        ) {
+          return false
+        }
+      }
+      if (busy) {
+        if (import.meta.env.DEV) console.log('BLOCKED: answer in flight')
+        if (isTypedAsk && !opts.afterSupersede) {
+          if (supersedingRef.current) return false
+          supersedingRef.current = true
+          supersedeNextAbortRef.current = true
+          lastTypedSubmitRef.current = { text: trimmed, atMs: Date.now() }
+          void (async () => {
+            try {
+              await ipc?.invoke('abort-ai', { source: 'overlay' })
+              const until = Date.now() + 2500
+              while (
+                (responseLockRef.current || isThinkingRef.current || isProcessingAskRef.current) &&
+                Date.now() < until
+              ) {
+                await new Promise((resolve) => window.setTimeout(resolve, 30))
+              }
+            } catch {
+              /* the ask below reports what it cannot do */
+            }
+            supersedingRef.current = false
+            supersedeNextAbortRef.current = false
+            handleAskRef.current?.(q, { ...opts, afterSupersede: true })
+          })()
+          return true
+        }
+        // Hotkeys and chips: say why nothing happened (one line, gone when the answer is).
+        if (!isAuto && !isTypedAsk) {
+          setMessages((m) => withHint(m, 'ask', () => ++msgId.current))
+        }
+        return false
+      }
+      if (!isAuto && !isTypedAsk && Date.now() - lastAskTimeRef.current < MIN_ASK_GAP_MS) return false
+      if (isTypedAsk) lastTypedSubmitRef.current = { text: trimmed, atMs: Date.now() }
+      lastAskWasAutoRef.current = isAuto
+      // A press (a send, a quick action, a hotkey) hands the thread back to following the newest text. An answer the
+      // reader did not ask for (Auto Answer) never does: it leaves the view where it is and raises the pill.
+      if (!isAuto) setAskPressCount((c) => c + 1)
 
       const hasSpeechBuff = String(speechBufferRef.current || '').trim().length > 0
 
       if (isAuto) {
+        if (!assistAutoTriggerRef.current) return false
         if (!hasText && !hasSpeechBuff) return false
 
         if (assistSource === 'speech-failsafe') {
@@ -3207,12 +3589,26 @@ export default function App() {
           // (up to a 2.5s cap) — skip it entirely. Auto/speech-driven asks and any ask with a
           // buffered/recent utterance still flush as before.
           const hasRecentSpeechActivity =
-            (hasMic && Date.now() - (pathSpeechAtRef.current.mic || 0) < SPEECH_ENDED_HOLD_MS) ||
-            (hasSys && Date.now() - (pathSpeechAtRef.current.sys || 0) < SPEECH_ENDED_HOLD_MS)
+            (hasMic && Date.now() - (pathSpeechAtRef.current.mic || 0) < speechHoldMs()) ||
+            (hasSys && Date.now() - (pathSpeechAtRef.current.sys || 0) < speechHoldMs())
           const hasLocalPendingBlobs =
             (sttPendingRef.current.mic?.blobs?.length || 0) > 0 || (sttPendingRef.current.sys?.blobs?.length || 0) > 0
+          // A sentence still showing as interim (heard, not yet final) is in flight too. Skipping the flush here
+          // let its final land AFTER the snapshot, where the post-answer clear removed it unseen.
+          const hasLiveInterim = speechSegmentsRef.current.some((segment) => segment.interim)
+          // Typed Continue / follow-up hotkey already has its question — no STT round-trip.
+          const queueScreenAsk = opts.screenPolicy === 'queue' || opts.visionAsk === true
+          const sttStallSkipFlush = Date.now() < sttStallSkipFlushUntilRef.current
           const skipFlush =
-            (hasText && !isAuto && !hasSpeechBuff && !hasRecentSpeechActivity && !hasLocalPendingBlobs) ||
+            opts.source === 'follow-up' ||
+            (sttStallSkipFlush && !hasLocalPendingBlobs && !hasLiveInterim) ||
+            (queueScreenAsk &&
+              !hasText &&
+              !hasSpeechBuff &&
+              !hasRecentSpeechActivity &&
+              !hasLocalPendingBlobs &&
+              !hasLiveInterim) ||
+            (hasText && !isAuto && !hasSpeechBuff && !hasRecentSpeechActivity && !hasLocalPendingBlobs && !hasLiveInterim) ||
             (isAutoSpeech && !!detectedQuestion)
 
           const flushChannels = []
@@ -3229,7 +3625,10 @@ export default function App() {
             }
           }
           // Bounded: a stalled STT worker must not permanently latch isProcessingAskRef.
+          const flushStartedAt = Date.now()
           if (flushChannels.length) await settleWithinAskFlushTimeout(flushChannels)
+          // Dev-console timing: how long the pre-Ask flush held up the model call (0 channels = skipped).
+          console.log(`[ask-flush] channels=${flushChannels.length} skipped=${skipFlush} waited=${Date.now() - flushStartedAt}ms`)
 
           const bufferedSpeech = String(speechBufferRef.current || '').trim()
           if (isAuto && shouldBlockAutoReadback(bufferedSpeech)) {
@@ -3241,6 +3640,8 @@ export default function App() {
             .sort((a, b) => (a.capturedAt - b.capturedAt) || (a.id - b.id))
           const transcriptWatermarkId = liveSegmentIdRef.current
           const transcriptWatermarkAt = Date.now()
+          // Exactly the finalized lines this Ask can use (interim text is never sent), for the post-answer consume.
+          const snapshotSegmentIds = segmentSnapshot.filter((segment) => !segment.interim).map((segment) => segment.id)
           const isManualAsk = !isAuto
           const isVisionAsk = isManualAsk && !opts.noScreen && !trimmed
           // Echo guard AFTER flush+snapshot only — Ctrl+Enter; auto keeps recording like IM.
@@ -3260,7 +3661,7 @@ export default function App() {
           // Assemble speech context for this turn.
           const hasSpeechSnapshot =
             !!bufferedSpeech || segmentSnapshot.some((segment) => String(segment?.text || '').trim())
-          // Ctrl+Enter is screen-led (NIM multimodal). Speech stays attached as supporting context.
+          // Ctrl+Enter is queue-process: screen-led only when queued frames attach; else transcript-led.
           const {
             promptMode,
             assistTrigger,
@@ -3318,9 +3719,26 @@ export default function App() {
               })
 
           if (hasText || skillSlug) {
-            setMessages((m) => capMessages([...m, { role: 'user', text: q?.trim() || `/${skillSlug}`, id: ++msgId.current }]))
-        scrollBottom()
-      }
+            setMessages((m) =>
+              capMessages([
+                ...withoutHints(m),
+                { role: 'user', text: opts.displayText || q?.trim() || `/${skillSlug}`, id: ++msgId.current },
+              ]),
+            )
+          } else if (
+            needsLabelCard({
+              hasText,
+              hasSkill: !!skillSlug,
+              isAuto,
+              hasSpeech: hasSpeechSnapshot,
+              hasQueuedShots: queuedShotsRef.current > 0 || isScreenRead || opts.directCapture === true,
+            })
+          ) {
+            // Nothing typed: the press still leaves its question behind it, so an answer never stands alone.
+            setMessages((m) =>
+              capMessages([...withoutHints(m), { role: 'user', text: WHAT_TO_SAY_TEXT, quickLabel: true, id: ++msgId.current }]),
+            )
+          }
 
           lastAskTimeRef.current = Date.now()
           perfAskT0Ref.current = Date.now()
@@ -3337,14 +3755,19 @@ export default function App() {
             },
             assistTrigger,
             source: opts.source === 'action-chip' ? 'action-chip' : trimmed ? 'typed' : rawSpeech ? 'speech' : 'screen',
+            chipId: opts.source === 'action-chip' ? opts.chipId || undefined : undefined,
             skillSlug: skillSlug || undefined,
             pastMeetingContext: opts.pastMeetingContext || undefined,
             answeredQuestions: answeredLedgerRef.current.list(),
-            detectedQuestion: undefined,
-            detectedRequiresPersonalInfo: undefined,
-            auto: false,
-            transcriptWatermarkAt: !consumesTranscriptSnapshot ? undefined : transcriptWatermarkAt,
-            preserveTranscript: !consumesTranscriptSnapshot,
+            detectedQuestion: opts.detected?.question || undefined,
+            detectedRequiresPersonalInfo:
+              typeof opts.detected?.requiresPersonalInfo === 'boolean'
+                ? opts.detected.requiresPersonalInfo
+                : undefined,
+            directCapture: opts.directCapture === true,
+            auto: isAuto,
+            transcriptWatermarkAt: isAutoSpeech || !consumesTranscriptSnapshot ? undefined : transcriptWatermarkAt,
+            preserveTranscript: isAutoSpeech || !consumesTranscriptSnapshot,
             _llmTriggerAt: perfAskT0Ref.current,
           }
 
@@ -3359,8 +3782,8 @@ export default function App() {
             // Match 2026.11.01.03.01: wipe live transcript only after a successful manual ask.
             // Clearing mid-flight + STT suppress made captions lag / stick vs that package.
             // onThinking(false) also clears for Ctrl+Enter once the answer commits.
-            if (askResult?.ok === true && isManualAsk) {
-              clearRollingSpeech()
+            if (askResult?.ok === true && isManualAsk && consumesTranscriptSnapshot) {
+              consumeRollingSpeechIds(snapshotSegmentIds)
             }
             // Auto-answer only (not Ctrl+Enter): judge leftover speech after this answer.
             // Hold the text until the lock drops — endpoint while busy would stash it and
@@ -3412,7 +3835,7 @@ export default function App() {
       })()
       return true
     },
-    [scrollBottom, applySpeechSilenceWindow, clearRollingSpeech],
+    [applySpeechSilenceWindow, clearRollingSpeech, consumeRollingSpeechIds],
   )
   useEffect(() => {
     handleAskRef.current = handleAsk
@@ -3440,38 +3863,77 @@ export default function App() {
 
   const onRetryLastAsk = useCallback(() => {
     const { q, opts } = lastAskRef.current
-    handleAsk(q, { ...opts, bypassCaptureCooldown: true })
+    handleAsk(q, { ...opts, bypassCaptureCooldown: true, retry: true })
   }, [handleAsk])
+
+  // How many screenshots are waiting in the queue, so a chip such as "What to answer" can ask about them. The queue
+  // store lives outside the (collapsible) panel, so this is right even while the panel is closed. A capture or a new
+  // screenshot also opens the panel, so the "N screenshots attached" strip is on screen as soon as it is taken.
+  const queuedShotsRef = useRef(0)
+  useEffect(() => {
+    let lastCount = getQueueSnapshot().queuedCount
+    queuedShotsRef.current = Math.max(lastCount, getQueueSnapshot().items.length)
+    return subscribeQueue(() => {
+      const snap = getQueueSnapshot()
+      const count = Math.max(snap.queuedCount, snap.items.length)
+      queuedShotsRef.current = count
+      if (sessionOnRef.current && (snap.phase === 'capturing' || count > lastCount)) openPanel()
+      lastCount = count
+    })
+  }, [openPanel])
 
   const handleActionChip = useCallback(
     (chip) => {
-      if (!sessionOnRef.current) return
-      if (!chip?.prompt || isThinking) return
-      handleAsk(chip.prompt, {
+      if (!sessionOnRef.current) return false
+      if (!chip?.prompt) return false
+      // While an answer streams the press is refused with one quiet line (handleAsk), not ignored.
+      const accepted = handleAsk(promptForChip(chip, queuedShotsRef.current > 0), {
+        // The bubble shows the short label ("What should I say about this?"), not the long prompt that is sent.
+        displayText: chipBubbleText(chip, queuedShotsRef.current > 0),
         source: 'action-chip',
+        chipId: chip.id,
         bypassCaptureCooldown: true,
-        noScreen: false,
+        // Queue-first like Ctrl+Enter — chips do not force a live capture.
+        screenPolicy: 'queue',
+        visionAsk: true,
       })
       openPanel()
+      return accepted !== false
     },
-    [handleAsk, isThinking, openPanel],
+    [handleAsk, openPanel],
   )
 
   const handleFooterAction = useCallback(
     (actionId) => {
       const presetByFooterId = {
         what_to_answer: 'whatToSay',
-        summarize: 'summarize',
-        follow_up: 'followup',
         clarify: 'clarify',
+        recap: 'recap',
+        follow_up: 'followup',
       }
       const chip = ACTION_CHIP_PRESETS.find((item) => item.id === presetByFooterId[actionId])
-      if (!chip || isThinking) return
-      setActiveFooterAction(actionId)
-      handleActionChip(chip)
+      if (!chip) return
+      if (handleActionChip(chip)) setActiveFooterAction(actionId)
     },
-    [handleActionChip, isThinking],
+    [handleActionChip],
   )
+
+  /**
+   * Natively Speak: words just captured by the mic become the question (audio-led, no live capture).
+   * Nothing heard yet → same empty-box send: read the screen.
+   */
+  const handleSpeakAsk = useCallback(() => {
+    if (!sessionOnRef.current) return
+    const heardNow =
+      String(speechBufferRef.current || '').trim().length > 0 ||
+      speechSegmentsRef.current.some((segment) => String(segment?.text || '').trim())
+    handleAsk(null, {
+      source: heardNow ? 'speech' : 'screen-read',
+      noScreen: heardNow,
+      bypassCaptureCooldown: true,
+    })
+    openPanel()
+  }, [handleAsk, openPanel])
 
   // Clear the footer's in-flight highlight once the answer finishes streaming.
   useEffect(() => {
@@ -3479,11 +3941,33 @@ export default function App() {
   }, [isThinking])
 
   const handlePastMeetingSearchAsk = useCallback(
-    (hit) => {
+    async (hit) => {
       if (!sessionOnRef.current) return
       if (!hit?.text || isThinking) return
+      let context = hit.text
+      // Prefer the full saved recap when we have a session id (list rows only show a short snippet).
+      if (hit.sessionId && ipc) {
+        try {
+          const session = await ipc.invoke('meeting-sessions:get', hit.sessionId)
+          const rich = [
+            session?.modeName || hit.modeName || 'Session',
+            session?.startedAt
+              ? new Date(session.startedAt).toLocaleString([], {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })
+              : '',
+            String(session?.summary || session?.transcriptPreview || hit.text).trim(),
+          ]
+            .filter(Boolean)
+            .join('\n')
+          if (rich.trim()) context = rich.slice(0, 4000)
+        } catch {
+          /* keep snippet */
+        }
+      }
       handleAsk(null, {
-        pastMeetingContext: hit.text,
+        pastMeetingContext: context,
         source: 'past-meeting-search',
         bypassCaptureCooldown: true,
       })
@@ -3554,26 +4038,106 @@ export default function App() {
     window.setTimeout(() => setHiding(false), 180)
   }, [])
 
-  const quitApp = useCallback(() => {
-    ipc?.send('app-quit')
+  /** "Turn on mic" in the Ambient notice: leave the no-audio session and start capturing. */
+  const turnOnMicFromAmbient = useCallback(() => {
+    ambientChatEnabledRef.current = false
+    setAmbientChatOn(false)
+    setAmbientNoticeDismissed(false)
+    void ipc?.invoke('set-store', 'ambientChatEnabled', false)
+    if (sessionOnRef.current) {
+      isListening.current = false
+      void startMicRef.current?.()
+    }
   }, [])
 
-  const onToggleSession = useCallback(() => {
-    ipc?.send('ui-toggle-session')
-  }, [])
-  const onOpenSettings = useCallback(() => {
-    ipc?.send('open-settings')
-  }, [])
+  /** Hide / Show in the notch: fold the panel away to the notch (answers are kept) and bring it back. */
+  const togglePanel = useCallback(() => {
+    if (expanded && panelRevealed) setExpanded(false)
+    else openPanel()
+  }, [expanded, panelRevealed, openPanel])
 
-  const onResizeEnd = useCallback((b) => {
-    expandedSize.current = { w: b.width, h: b.height }
-    expandedWindowHeightRef.current = b.height
+  const togglePanelRef = useRef(togglePanel)
+  togglePanelRef.current = togglePanel
+
+  /**
+   * The notch and the width button are other windows (renderer/overlay-aux). Presses on them arrive here through main
+   * (`overlay-ui-action`); Settings, Quit and the listen switch go to main directly and need nothing from this page.
+   */
+  useEffect(() => {
+    if (!ipc) return undefined
+    return ipc.on('overlay-ui-action', (_, action) => {
+      if (action?.type === 'toggle-panel') togglePanelRef.current()
+      else if (action?.type === 'toggle-width') onToggleWidth()
+    })
+  }, [onToggleWidth])
+
+  /** What the notch and the width button show, and whether the panel's window should be visible at all. */
+  useEffect(() => {
+    ipc?.send('overlay-ui-state', {
+      sessionOn,
+      panelOpen: expanded && panelRevealed,
+      // Folded away, the panel's window is invisible and click-through (it stays alive: capture and STT run here).
+      bodyOpen: expanded,
+      toggleWanted: showWidthToggle,
+      wide: isWide,
+    })
+  }, [sessionOn, expanded, panelRevealed, showWidthToggle, isWide])
+
+  /**
+   * The width button rides the panel's top-right corner while the panel animates, so report that edge every frame
+   * until the animation is over (main moves the button's window with it).
+   */
+  useEffect(() => {
+    if (!ipc) return undefined
+    let raf = 0
+    let last
+    const t0 = performance.now()
+    const tick = () => {
+      const el = panelShellRef.current
+      const right = el ? Math.round(el.getBoundingClientRect().right * 2) / 2 : null
+      if (right !== last) {
+        last = right
+        ipc.send('overlay-ui-state', { panelRight: right })
+      }
+      if (performance.now() - t0 < WIDTH_TWEEN_MS + 120) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [panelWidthPx, expanded, panelRevealed])
+  const onResizeEnd = useCallback((b, widthDragged = true) => {
+    // Width drags leave the height model alone; only a bottom-edge drag pins it.
+    expandedSize.current = {
+      w: widthDragged ? b.width : expandedSize.current.w,
+      h: pinnedHeightRef.current ? b.height : expandedSize.current.h,
+    }
+    if (pinnedHeightRef.current) heightEngine.pinHeight(b.height)
     windowBoundsRef.current = b
+    if (widthDragged) {
+      // The width the reader dragged to is the resting width now, and it stays theirs until the next answer.
+      liveWidthRef.current = b.width
+      setRestWidth(b.width)
+      setIsWide(false)
+      widthCtlRef.current?.adoptDragged()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  /** Live width drag: the panel takes the dragged width as its resting width, frame by frame (no animation). */
+  const onResizeWidth = useCallback((w) => {
+    liveWidthRef.current = w
+    setRestWidth(w)
+    setIsWide(false)
+  }, [])
   const onResizeStart = useCallback(() => {
+    // The height is pinned by the first live move (onResizeLive), so a click on the handle without a drag changes nothing.
     panelResizingRef.current = true
     setPanelResizing(true)
+  }, [])
+
+  /** Live bottom-edge drag: the panel follows the window's height frame by frame (Natively: snap while resizing). */
+  const onResizeLive = useCallback((h) => {
+    heightEngine.pinHeight(h)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const onResizeStop = useCallback(() => {
@@ -3624,36 +4188,33 @@ export default function App() {
         transition: hiding ? 'opacity 0.15s ease, transform 0.15s ease' : 'none',
       }}
     >
-      <div className={`crystal-chrome w-full min-h-0 flex-1 ${expanded ? 'crystal-chrome--expanded' : ''}`}>
-        <div
-          ref={notchRef}
-          data-overlay-hit=""
-          className="crystal-pill crystal-notch-shell crystal-overlay-bounded relative z-20 shrink-0 overflow-hidden"
-    >
-      <StatusBar
-        sessionOn={sessionOn}
-            onToggleSession={onToggleSession}
-            onOpenSettings={onOpenSettings}
-            onQuit={quitApp}
-          />
-        </div>
-
+      <div
+        ref={stackRef}
+        className={`crystal-chrome relative w-full shrink-0 ${expanded ? 'crystal-chrome--expanded' : ''}`}
+      >
       {showAudioConsent && !panelRevealed && (
         <div
           ref={consentRef}
           data-overlay-hit=""
-          className="crystal-overlay-bounded relative z-[100] mt-2.5 flex w-full shrink-0 justify-center px-3"
+          className="crystal-overlay-bounded relative z-[100] flex w-full shrink-0 justify-center px-3"
         >
           {audioConsentCard}
         </div>
       )}
 
       {expanded && panelRevealed && (
-        <div className="crystal-chrome-body crystal-panel-reveal" style={{ marginTop: STACK_GAP }}>
+        <div
+          ref={panelShellRef}
+          className="crystal-chrome-body crystal-panel-reveal crystal-panel-shell"
+          // The window is as wide as the panel can get; the panel is this wide inside it and animates between its two
+          // widths (the CSS transition in index.css), like Natively's 614 <-> 732 panel in its fixed 732 window.
+          style={{ width: panelWidthPx, maxWidth: '100%', '--panel-width-ms': `${WIDTH_TWEEN_MS}ms` }}
+        >
           <div
             ref={chromePanelRef}
             data-overlay-hit=""
-            className="crystal-panel crystal-overlay-bounded relative z-10 flex min-h-0 w-full flex-1 flex-col overflow-hidden"
+            data-overlay-panel=""
+            className="crystal-panel crystal-overlay-bounded relative z-10 flex w-full shrink-0 flex-col overflow-hidden"
           >
             <div className="crystal-panel-edge shrink-0" aria-hidden />
 
@@ -3737,23 +4298,50 @@ export default function App() {
               </div>
             </div>
 
-            <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
-              <ResponsePanel
-                ref={panelRef}
-                messages={messages}
-                isThinking={isThinking}
-                fontSize={fontSize}
-                answerStyle={answerStyle}
-                overlayTeleprompter={overlayTeleprompter}
-                overlayAnswerPinToTop={overlayAnswerPinToTop}
-                overlayAnswerAutoScroll={overlayAnswerAutoScroll}
-                autoAnswerStream={autoAnswerStream}
-                overlayAnswerView={overlayAnswerView}
-                onAbort={onAbortGeneration}
-                onRetry={onRetryLastAsk}
-              />
+            <div className="relative z-10 flex flex-col">
+              {sessionOn && ambientChatOn && !ambientNoticeDismissed ? (
+                <div className="crystal-banner" role="status" data-banner="ambient-mic">
+                  <p className="crystal-banner-text">
+                    <strong>Mic is off.</strong> Ambient AI Chat is on, so this session is not heard or transcribed.
+                  </p>
+                  <div className="crystal-banner-actions">
+                    <button type="button" className="crystal-banner-action" onClick={turnOnMicFromAmbient}>
+                      Turn on mic
+                    </button>
+                    <button
+                      type="button"
+                      className="crystal-banner-dismiss"
+                      aria-label="Dismiss"
+                      onClick={() => setAmbientNoticeDismissed(true)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {/* Natively `data-viewport-box`: explicit, animated height. The scroller inside is as tall as its content. */}
+              <div ref={viewportRef} data-viewport-box="" className="relative z-10 shrink-0 overflow-hidden">
+                <ResponsePanel
+                  ref={panelRef}
+                  messages={messages}
+                  isThinking={isThinking}
+                  fontSize={fontSize}
+                  answerStyle={answerStyle}
+                  overlayTeleprompter={overlayTeleprompter}
+                  overlayAnswerPinToTop={overlayAnswerPinToTop}
+                  onCodeVisibility={onCodeVisibility}
+                  followResumeToken={askPressCount}
+                  autoAnswerStream={autoAnswerStream}
+                  overlayAnswerView={overlayAnswerView}
+                  activeUsagePreviews={activeUsagePreviews}
+                  onAbort={onAbortGeneration}
+                  onRetry={onRetryLastAsk}
+                  getTransitionInFlight={getTransitionInFlight}
+                />
+              </div>
 
-              <div className="crystal-divider shrink-0 border-t">
+              <div className="crystal-divider relative shrink-0 border-t">
+                <ScreenshotChip />
                 {modeSuggestion && sessionOn ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-black/25 px-3 py-2">
                     <p className="min-w-0 text-[11px] text-zinc-300">
@@ -3802,14 +4390,20 @@ export default function App() {
                     <span className="crystal-muted">▲</span>
                   </button>
                 ) : (
-                  <InputBar
-                    ref={inputBarRef}
-                    onAsk={handleInputAsk}
-                    onAbort={onAbortGeneration}
-                    isThinking={isThinking}
-                    sessionOn={sessionOn}
-                    focusMode={overlayFocusMode}
-                  />
+                  <div className="crystal-compose shrink-0">
+                    <ScreenshotQueueStrip />
+                    <InputBar
+                      ref={inputBarRef}
+                      onAsk={handleInputAsk}
+                      onAbort={onAbortGeneration}
+                      isThinking={isThinking}
+                      sessionOn={sessionOn}
+                      focusMode={overlayFocusMode}
+                      onQuickAction={handleFooterAction}
+                      onSpeak={handleSpeakAsk}
+                      activeQuickAction={activeFooterAction}
+                    />
+                  </div>
                 )}
               </div>
             </div>
@@ -3825,21 +4419,12 @@ export default function App() {
               </div>
             )}
 
-            <ResizeHandle edge="left" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeStop={onResizeStop} />
-            <ResizeHandle edge="right" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeStop={onResizeStop} />
-            <ResizeHandle edge="bottom" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeStop={onResizeStop} />
-            <ResizeHandle edge="sw" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeStop={onResizeStop} />
-            <ResizeHandle edge="se" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeStop={onResizeStop} />
+            <ResizeHandle edge="left" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeWidth={onResizeWidth} onResizeStop={onResizeStop} />
+            <ResizeHandle edge="right" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeWidth={onResizeWidth} onResizeStop={onResizeStop} />
+            <ResizeHandle edge="bottom" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeLive={onResizeLive} onResizeStop={onResizeStop} />
+            <ResizeHandle edge="sw" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeLive={onResizeLive} onResizeWidth={onResizeWidth} onResizeStop={onResizeStop} />
+            <ResizeHandle edge="se" onResizeEnd={onResizeEnd} onResizeStart={onResizeStart} onResizeLive={onResizeLive} onResizeWidth={onResizeWidth} onResizeStop={onResizeStop} />
           </div>
-
-          {sessionOn ? (
-            <SuggestionFooterBar
-              ref={footerRef}
-              onSelect={handleFooterAction}
-              activeAction={activeFooterAction}
-              disabled={isThinking}
-            />
-          ) : null}
         </div>
       )}
 

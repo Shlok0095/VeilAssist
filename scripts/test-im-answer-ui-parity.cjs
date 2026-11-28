@@ -87,7 +87,8 @@ check('panel normalizes • bullets before parse', /normalizeInterviewAnswerMark
 const screenRules = read('lib', 'screenQuestionRules.cjs')
 check('screen rules include FOR CODING QUESTIONS', /FOR CODING QUESTIONS/.test(screenRules))
 check('screen coding mandates fenced ```language block', /fenced code block/.test(screenRules) && /NEVER paste code as plain indented text/.test(screenRules))
-check('screen coding is code-first order', /Code section \(fenced\) — FIRST/.test(screenRules))
+check('screen coding uses the Approach/Code/Complexity contract', /"## Approach", "## Code", "## Complexity"/.test(screenRules))
+check('screen coding has no echoable instruction label', !/hard parts|trick to solve/i.test(screenRules))
 check('single screen question must not use Question 1 prefix', /Do NOT prefix with "Question 1:"/.test(screenRules))
 check('conversational format still requires code fences', /fenced ```language code block first/.test(catalog.formatPrompt('conversational')))
 check('coding answerContract uses dedicated CODING suffix', /INTERVIEW OUTPUT CONTRACT — CODING/.test(catalog.buildInterviewAnswerSuffix({

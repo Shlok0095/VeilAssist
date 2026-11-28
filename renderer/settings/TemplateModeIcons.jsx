@@ -1,5 +1,5 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
-// Cluely-style template icons — tinted tile + stroke glyph.
+// Template icons — tinted tile + stroke glyph.
 
 import React from 'react'
 

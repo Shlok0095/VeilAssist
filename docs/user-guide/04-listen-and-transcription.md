@@ -27,10 +27,12 @@ Both streams are processed in short segments. When speech is detected, text accu
 
 | Setting | Description |
 |---------|-------------|
-| **Microphone on** | Enable/disable mic capture for Listen |
-| **Mic sensitivity** | Standard or Boost — restart Listen after changing |
-| **Preferred microphone** | Pick input device (labels appear after mic permission) |
-| **Preferred speaker** | Output device selection |
+| **Use microphone** | Turn mic capture for Listen on or off |
+| **Microphone device** | Pick the input device (names appear after mic permission) |
+| **Mic sensitivity** | Standard or Boost (for quiet microphones). Restart Listen after changing |
+| **Speech language** | The language you speak |
+| **Transcript speed** | Balanced or Fast: how long a pause must last before a sentence counts as finished |
+| **Pause transcription** | Stops speech being transcribed without ending Listen |
 
 ## Speech-to-text modes
 
@@ -39,7 +41,7 @@ Both streams are processed in short segments. When speech is detected, text accu
 Runs **Moonshine** ONNX models on your PC. No cloud STT key required.
 
 - First launch may take **10–30 seconds** while models load.
-- **Local model preference:** Auto (language-based), Moonshine Base, or Moonshine Tiny (fastest).
+- **Local speech model:** Auto (language-based), Moonshine Base, or Moonshine Tiny (fastest).
 - **Whisper Tiny gate** — optional experimental second pass (off by default).
 
 ### Cloud (API key)
@@ -63,7 +65,7 @@ Enter keys under **Settings → Audio → Backup provider keys** for providers b
 
 ## Live transcript in overlay
 
-When Listen is on and **Live transcript panel** is enabled (General settings), the overlay shows Me / Participant columns with auto-scroll.
+When Listen is on and **Show transcript** is on (**Settings → Overlay**), short live captions appear next to the mode picker. There is no separate transcript panel. Speech recognition keeps running either way.
 
 ## Session recap on Stop
 
@@ -72,9 +74,9 @@ When you press **Stop**, VeilAssist can generate a **bullet summary** of the ses
 - Saved **locally** on your device under app data.
 - Uses your chat provider for a full LLM summary when configured.
 - Falls back to a simple text recap if the provider call fails.
-- Skipped when **Settings → General → Do not save meetings** is on.
+- Skipped when **Settings → Privacy → Don't save meeting recaps** is on.
 
-Recaps appear in **Settings → Meetings → Session recaps** and in the **Launcher** recent sessions list.
+Recaps appear in **Settings → Calendar → Session recaps** and in the **Launcher** recent sessions list.
 
 ## Tips
 

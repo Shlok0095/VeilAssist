@@ -1,26 +1,34 @@
 SHADOWASSIST — PRIVACY POLICY (SUMMARY)
 
-Last updated: 2026
+Last updated: November 2026
 
 1. What we collect (locally)
-   The application may store on your device: your consent record, settings, encrypted API keys, profile text you enter (such as persona and optional resume or job notes), and similar preferences. Anonymous usage counts may be recorded only if explicitly implemented in a future version; the current focus is local configuration.
+   The application may store on your device: your consent record, settings, encrypted API keys and connector credentials, profile text you enter (such as persona and optional resume or job notes), saved meeting recaps, and similar preferences. Anonymous usage counts may be recorded only if explicitly implemented in a future version; the current focus is local configuration.
 
 2. What we do not collect on our servers
-   VeilAssist does not operate a central server that receives your conversations. Audio recordings are not stored for replay. Transcript text and OCR-derived text used during a session are not written to persistent app storage for long-term retention as part of the session pipeline described in the app.
+   VeilAssist does not operate a central server that receives your conversations. Audio recordings are not stored for replay. Transcript text and OCR-derived text used during a session are not written to persistent app storage for long-term retention as part of the session pipeline described in the app, apart from the meeting recaps you choose to keep (see section 5).
 
 3. Third-party AI (e.g. Groq and others you choose)
    When you send a request, text context (and, for supported providers, an optional screen image) is sent directly from your device to the AI provider you configured using your own key. That provider’s privacy policy applies to that transmission. VeilAssist does not route that data through a VeilAssist-owned cloud in the default configuration.
+   When you ask a follow-up question (for example “make it shorter” or “other solution”), your previous question and answer from the same session are included in the request so the model knows what you mean. They are kept in memory only, for up to 20 minutes, and are never written to disk. They are cleared with “Clear chat” and when a session starts or stops.
 
-4. Retention
-   Session-oriented buffers are cleared on session end or after prolonged inactivity. Settings and profile data remain until you delete them or uninstall.
+4. Other services you choose to use
+   Each item below is optional, and none of it happens unless you turn it on or press the button that does it.
+   a) Smart retrieval (Settings, Retrieval). When it is on, the passages of your resume or documents that match a question are picked on your device. The default uses a small AI model that runs on your computer. The model files are downloaded once from Hugging Face (huggingface.co); Hugging Face sees an ordinary download request (such as your IP address and the model name) and none of your content. If you choose a hosted option (Voyage AI or NVIDIA) with your own key, your resume and document text and each question are sent to that provider to index and rank them. If you enter a custom reranker server, passages from your resume and documents are sent to the address you entered; the app tells you whether that address is on this computer, on your local network, or on the internet. Whoever runs a service you choose is responsible for it under their own policy.
+   b) Google sign-in. Google Calendar access is read-only. The Gmail connector asks only for permission to create drafts in your own mailbox; VeilAssist never sends email for you and does not read your mail. Sign-in tokens are stored encrypted on your device. Disconnecting Gmail removes its tokens and asks Google to revoke access; disconnecting Google Calendar removes its tokens from your device.
+   c) Connectors (Settings, Connectors: Slack, Notion, Gmail drafts, HubSpot, Affinity and a custom webhook). A meeting recap leaves your device only when you press Send on a meeting, or when an automatic rule that you created fires (see d). A recap contains the meeting title, date, length, summary and action items. The full transcript is included only if you tick the box for that send, or if you chose to include it in a rule. Your private questions and the assistant’s answers are never sent. The recap goes only to the tool you picked, and the people and systems that operate that tool can read it under their own policies. Connector credentials (tokens, keys, webhook addresses) are stored encrypted on your device, are never shown again after you save them, and are deleted when you remove the connector.
+   d) Automatic sending rules. There are none until you create one. A rule sends a recap to one connector when a saved meeting matches the conditions you set, and can be paused with one switch. The app keeps a short history of automatic sends (the last 30: time, connector, meeting title and result, with no recap content and no credentials). If you turn on “Do not save meetings”, no recap is created and nothing is sent.
 
-5. Your rights
+5. Retention
+   Session-oriented buffers are cleared on session end or after prolonged inactivity. Meeting recaps are kept on your device until you delete them (individually or all at once) or turn on “Do not save meetings”; a saved recap includes its summary, its transcript lines, and the questions you asked the assistant with its answers from that session. Settings and profile data remain until you delete them or uninstall. Anything you have already sent to another service stays with that service until you delete it there.
+
+6. Your rights
    You may delete local data using in-app controls (for example, “Delete All My Data” where provided). You may export a subset of non-secret profile data where the app offers export.
 
-6. Security
-   On Windows, API keys may be protected using the operating system’s secure storage (DPAPI-style encryption where available). Keys are not transmitted except to the providers you configure.
+7. Security
+   On Windows, API keys and connector credentials may be protected using the operating system’s secure storage (DPAPI-style encryption where available). Keys and credentials are not transmitted except to the providers and services you configure.
 
-7. Compliance posture
+8. Compliance posture
    This policy is written with awareness of India’s Digital Personal Data Protection Act, 2023, and the Information Technology Act, 2000. It is not legal advice.
 
 Contact: use the support channel provided with your distribution, if any.

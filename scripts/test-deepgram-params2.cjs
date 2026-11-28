@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+// Needs the real Electron runtime (and, for Deepgram, a saved key): under plain node it is reported as skipped, not failed.
+if (!process.versions.electron) {
+  console.log('SKIPPED: run inside Electron: node_modules/.bin/electron scripts/' + require('path').basename(__filename))
+  process.exit(0)
+}
 const { app } = require('electron')
 require('../lib/mainWebSocket').installMainWebSocket()
 

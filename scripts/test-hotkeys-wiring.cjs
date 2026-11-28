@@ -24,6 +24,8 @@ const ACTIONS = [
   'moveRight',
   'scrollUp',
   'scrollDown',
+  'scrollCodeLeft',
+  'scrollCodeRight',
   'settings',
   'copyResponse',
   'captureScreenshot',

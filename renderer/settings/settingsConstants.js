@@ -15,9 +15,12 @@ export const DEFAULT_HOTKEYS_MAP = {
   moveRight: 'CommandOrControl+Right',
   scrollUp: 'CommandOrControl+Shift+Up',
   scrollDown: 'CommandOrControl+Shift+Down',
+  scrollCodeLeft: 'CommandOrControl+Alt+Left',
+  scrollCodeRight: 'CommandOrControl+Alt+Right',
   settings: 'CommandOrControl+Shift+S',
   copyResponse: 'CommandOrControl+Shift+C',
   captureScreenshot: 'CommandOrControl+H',
+  captureSelectiveScreenshot: 'CommandOrControl+Shift+H',
   focusOverlayInput: 'CommandOrControl+Shift+T',
   toggleMousePassthrough: 'CommandOrControl+Shift+P',
 }
@@ -25,12 +28,13 @@ export const DEFAULT_HOTKEYS_MAP = {
 export const HOTKEY_DEFS = [
   { action: 'toggleOverlay', label: 'Show / hide overlay' },
   { action: 'hideOverlay', label: 'Hide overlay' },
-  { action: 'askAI', label: 'Ask AI with screen (vision + audio/text)' },
-  { action: 'askAINoScreen', label: 'Ask AI without screen (audio/text only)' },
-  { action: 'followUp', label: 'Follow up on the relevant prior turn' },
+  { action: 'askAI', label: 'Process screenshots / Ask (uses queue; no new capture)' },
+  { action: 'askAINoScreen', label: 'Capture full screen & ask (not added to the queue)' },
+  { action: 'followUp', label: 'Follow up (no new capture)' },
   { action: 'clearChat', label: 'Clear chat / session buffer' },
   { action: 'toggleSession', label: 'Start / stop listening session' },
-  { action: 'captureScreenshot', label: 'Capture screenshot (queue)' },
+  { action: 'captureScreenshot', label: 'Take screenshot (queue only)' },
+  { action: 'captureSelectiveScreenshot', label: 'Selective screenshot (drag area)' },
   { action: 'focusOverlayInput', label: 'Focus overlay input (stealth typing)' },
   { action: 'toggleMousePassthrough', label: 'Toggle mouse passthrough' },
   { action: 'settings', label: 'Open this settings window' },
@@ -68,15 +72,18 @@ export const SETTINGS_DEFAULTS = {
   hideFromTaskbarEnabled: false,
   overlayTeleprompter: false,
   overlayFocusMode: false,
-  overlayAnswerView: 'latest',
-  overlayAnswerPinToTop: true,
-  overlayWidth: 480,
-  overlayHeight: 580,
+  overlayAnswerView: 'history',
+  overlayAnswerPinToTop: false,
+  keepOverlaySize: true,
   audioEnabled: true,
   micSensitivity: 'standard',
   meetingListenLanguage: 'en',
   sttMode: 'local',
+  sttResponsiveness: 'balanced',
   localSttModelPreference: 'auto',
+  // Advanced cloud speech overrides. Empty means "use the built-in function" / "follow the Listen language". Mirrors lib/store.js.
+  nvidiaNimFunctionId: '',
+  azureSpeechLanguage: '',
   calendarRemindersEnabled: true,
   calendarReminderMinutes: 5,
   meetingForegroundDetectionEnabled: true,
@@ -86,12 +93,30 @@ export const SETTINGS_DEFAULTS = {
   phoneMirrorMaxSize: 1080,
   phoneMirrorIncludeInAsk: false,
   stealth_mode: false,
+  processDisguiseMode: 'off',
   doNotSaveMeetingsEnabled: false,
+  assistAutoTrigger: false,
+  protectShortcutsEnabled: true,
+  ambientChatEnabled: false,
+  questionDetection: 'high',
+  questionDetectionEngine: 'ai',
+  // Retrieval (smart passage selection). Mirrors lib/store.js. The saved voyageKey is never part of a reset.
+  retrievalEnabled: false,
+  embeddingProvider: 'onnx',
+  embeddingModel: 'Xenova/bge-small-en-v1.5',
+  embeddingDimensions: 384,
+  rerankerProvider: 'local',
+  rerankerModel: 'bm25',
+  // The custom rerank server (address, model name, request format). Its saved key is never part of a reset.
+  customRerankerUrl: '',
+  customRerankerModel: '',
+  customRerankerFormat: 'auto',
+  retrievalFallbackLocal: true,
 }
 
 /** Real overlay opacity range; keep in step with lib/overlayOpacity.cjs. */
 export const OVERLAY_OPACITY_RANGE = { min: 0.3, max: 1 }
 
 /** Bounds shared by the overlay size inputs and the clamp in App.applyOverlaySize. */
-/** minH is the shortest expanded panel the overlay will actually show (notch + gap + 220 + 8 = 280px; taller while Listening). */
+/** minH is the shortest growth cap Settings will store. The live window follows content and can be shorter. */
 export const OVERLAY_SIZE_LIMITS = { minW: 280, maxW: 860, minH: 280, maxH: 940 }

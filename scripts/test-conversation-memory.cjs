@@ -53,7 +53,7 @@ test('bare context-free fragments fall back to the latest turn', () => {
   assert.equal(memory.resolveSameSession('overlay', 'why?').userMessage, 'Second question')
 })
 
-test('classifies Natively-style follow-up shapes without treating new questions as follow-ups', () => {
+test('classifies compact follow-up shapes without treating new questions as follow-ups', () => {
   assert.equal(isBareFollowUp('Can you explain?'), true)
   assert.equal(isRefinementFollowUp('Make that shorter'), true)
   assert.equal(isCodingContinuation('Give the time and space complexity'), true)

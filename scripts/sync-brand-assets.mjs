@@ -29,6 +29,13 @@ if (!fs.existsSync(logoPath)) {
   process.exit(1)
 }
 
+// Right-sized copies for the renderer bundle (the app shows the marks at 18-64 px; see the script header).
+const derivatives = spawnSync(process.execPath, ['scripts/make-brand-derivatives.mjs'], {
+  cwd: root,
+  stdio: 'inherit',
+})
+if (derivatives.status !== 0) process.exit(derivatives.status ?? 1)
+
 const copies = [
   path.join(root, 'landing', 'public', 'logo.png'),
   path.join(root, 'landing', 'public', 'favicon.png'),

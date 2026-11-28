@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-19T19:33:58.795Z",
+  "at": "2026-11-28T14:03:59.994Z",
   "failed": 0,
   "passed": 11,
   "results": [
@@ -16,7 +16,7 @@
       "ok": true
     },
     {
-      "name": "clear only after askResult.ok && isManualAsk",
+      "name": "consume only after askResult.ok && isManualAsk, and only the speech the Ask used",
       "ok": true
     },
     {

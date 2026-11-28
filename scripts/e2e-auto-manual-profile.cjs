@@ -147,7 +147,9 @@ check('Meeting and General uploads use the same NVIDIA page read as the resume',
   assert.match(handler, /kind === 'general'/)
   assert.match(handler, /documents,/)
   const settings = read('renderer', 'settings', 'App.jsx')
-  assert.match(settings, /mode-document:parse'[\s\S]{0,180}filePath: filePaths\[0\]/)
+  // The picker passes the chosen file to one helper, which sends it to the parser as `filePath`.
+  assert.match(settings, /parseModeDocumentPath\(filePaths\[0\],/)
+  assert.match(settings, /invoke\('mode-document:parse', \{\s*filePath,/)
 })
 
 check('General shows Additional documents beside the selected purpose', () => {

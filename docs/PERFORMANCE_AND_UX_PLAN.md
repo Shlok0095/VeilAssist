@@ -152,3 +152,84 @@ scratch Electron window with a **mocked** IPC layer, not against the real main p
 - `AdvanceSettingsPanel.jsx` / `OverlayAdvancePanel.jsx` are now 8- and 4-line stubs; kept because `scripts/e2e-profile-memory.cjs` still reads one.
 - Main-process support the Settings work would benefit from: `update-hotkey` returning `{ok, registered, error}`, an explicit ok/error from
   `set-store`, a `google-calendar:get-status` that never hits the network, and main-side caching for `list-remote-models`.
+
+
+---
+
+# Pass 2 (2026-11-28): measured in the real app
+
+Method: every number below comes from the real Electron app launched on a throw-away profile (`scripts/lib/e2eApp.cjs`), a
+local mock model, CDP in the pages and the Node inspector in the main process. Nothing in prompting, routing, STT, memory,
+stealth or window logic was changed.
+
+## What was wrong, and what changed
+
+| # | Finding (measured) | Change | Result |
+|---|---|---|---|
+| P1 | **Meeting detection cost ~15 points of total system CPU for the whole session.** Every 2.5 s it spawned `powershell.exe` twice: a foreground script that has **never worked** (its C# quoting is invalid, so `Add-Type` always failed and it always printed an empty line) and a window scan (`meetingScanMeet.ps1`) that queries WMI per window per parent step and took **20-30 s per run**, so ticks ran back to back. System CPU: 22-25 % with detection on, 7.5 % off. | The scan now reads the same facts in-process with `koffi` (`lib/win32WindowProbe.js`, a rule-for-rule port; PowerShell stays as the fallback if koffi ever fails). The dead foreground script is gone. | **0 child processes in 20 s** (was ~1 continuously). One tick is ~12 ms. A real Teams-titled window produced the meeting toast **3.1 s** after it opened (was 20-30 s or a timeout). |
+| P2 | **Endless pulses kept the GPU busy all meeting.** In an Electron window every frame of any running animation presents the window again at the display rate, however small the animated dot is (Pass 3 measured that this is not specific to transparency). Session on, idle, 144 Hz: GPU 27 % + renderer 9 %. Pausing either animation alone changed nothing; `steps()` timing only got it to 9-12 %. | The listening dot, capture dots and the empty-state glow pulse **3 times** when they appear or change state, then rest as a steady lit dot (`index.css`; the caption row is keyed per phase so a state change pulses again). The working dot, spinner and caret stay infinite: they only exist while an answer is generating. | Settled idle: **36.6 % to 1.6 %** of a core. Guarded by test O10 (every `infinite` animation must be on the allow-list). |
+| P3 | The brand marks were 1024 px masters (1.5 MB and 309 KB) shown at 18-64 px; every window decoded them (6 ms and 14 ms each, on the overlay's first paint and each time Settings opened). | `scripts/make-brand-derivatives.mjs` (run by `prebuild`) writes 192 px / 128 px copies into `renderer/shared/brand/`; the renderer imports those. Masters untouched (window icon, tray, installer, `.ico`, landing). | 21 KB and 5 KB shipped. |
+
+## Checked and left alone (measured fine)
+
+- Streaming: 144 Hz, frame p95 7 ms, 0 long tasks while a 4 kB markdown answer streamed at ~80 tokens/s. Keystroke latency 16-24 ms.
+- Idle IPC: no main-to-renderer messages in 20 s. First ask: worst main-process stall 106 ms once the 7 s prewarm has run
+  (`setPosition`/`setContentBounds` and the SQLite open dominate; window and memory code, so not touched). An ask in the first 7 s after launch still pays ~140 ms for the `openai` SDK.
+- Settings opens with its sidebar ready in ~360 ms.
+- `.woff` duplicates add 577 KB to `out/` (Chromium only loads `woff2`). Package size only, not worth a custom build step.
+
+## Decision for the owner: foreground classification
+
+`lib/meetingForegroundWindows.js` keeps today's real behaviour (no foreground information) behind
+`FOREGROUND_CLASSIFICATION = false`. Turning it on (the native reader works and is tested) would classify the focused window,
+which adds Zoom-in-browser and Webex detection and a title match on **any** focused window containing "webex". That is a
+product change, so it is off. Note that even then desktop Zoom would not match: the original design only ever reported
+browser and Teams process names.
+
+## Tests
+
+New: `scripts/test-win32-window-probe.cjs` (ported rules, wiring, live smoke), O10 in `scripts/test-overlay-ux-contract.cjs`.
+Changed: O6 now expects a finite animation. Full per-file sweep: 177 pass, 8 fail. All 8 assert on source text this pass did
+not change (ask-path handlers and log strings in `App.jsx`, `ResponsePanel.jsx`, `main/index.js`; this pass only added `key` props to three caption rows in `App.jsx`); the previous sweep was fully green, so that source changed since. Not investigated further here:
+`test-desktop-interview-wiring`, `test-general-answer-settings-wiring`, `test-im-answer-ui-parity`, `test-interview-mode-alignment`,
+`test-overlay-ux-contract` (O1, O2, O5), `test-stream-answer-display`, `verify-taskbar-config`, `e2e-general-answers-settings`.
+
+## Pass 3 (2026-11-28): the listen switch froze the app when turned on
+
+Report: "the toggle on the overlay is laggy and choppy". Measured in the real app with audio capture on.
+
+| Finding (measured) | Change | Result |
+|---|---|---|
+| Turning listening on **blocked the main process for 445-510 ms** (event-loop delay), right as the knob slides and the panel opens. A CPU profile put all of it in `getDisplayMediaLoopbackPayload` -> `desktopCapturer.getSources`, which is synchronous on the main thread (350-510 ms here). It only needed to name a video source for loopback audio; the overlay stops that video track ~0.3 s after the stream opens and never reads it. | On Windows `lib/screenCapture.js` names the first screen (`screen:0:0`) instead of listing the screens. Other platforms still list and pick the screen under the cursor. | Main-loop stall **510 / 446 ms -> 16 ms** (timer noise). Same two live tracks (System audio, Entire screen) and the same audio level when a sound is played (peak 0.46-0.75). Stream ready in ~0.2 s (was 0.6-1.2 s). Switch flips 17-41 ms after the click. |
+
+Tried and dropped: caching the screen list and listing it when Start is pressed. The cost is the synchronous call itself,
+so it only moved the freeze to just before the switch flips (flip latency 41 -> 495 ms).
+
+Checked and left alone:
+- **Width button** (expand/collapse): its window follows the panel's edge within ~1 px, stepping every ~12 ms
+  (a few 30-40 ms gaps at the very end of the move, where it hardly moves). The panel's own width animation: frame p50 7 ms, p95 14 ms.
+- **First start of a launch: one ~125-135 ms frame gap in the notch**, mid-way through the knob's slide. The renderer does
+  no work in it (no script, style or layout); it is the compositor while the panel window grows from the notch height to
+  its panel height (`applyOverlayResize`, a window-sizing decision), and it does not happen on later starts. Not changed.
+- Knob and hover transitions are CSS `transform`/colour only, frames at the display rate.
+
+Tests: new `scripts/test-loopback-source.cjs` (7 tests, in `run-ci-tests.mjs`). O10's allow-list now includes
+`.crystal-thinking-label` (the "Thinking" shimmer, mounted only while an answer is being worked on; it appeared in
+`index.css` after Pass 2). `e2e-overlay` 45/45, `e2e-ambient` 15/15.
+
+### Does a different window kind fix the per-frame cost? No (measured)
+
+A bare Electron 34 window (560x300, one 6 px dot pulsing forever, 144 Hz display, 8 s each, % of one core):
+
+| Window | GPU | renderer | total |
+|---|---|---|---|
+| no animation (baseline) | 0.8 | 0.3 | 0.4 |
+| `transparent: true` (today) | 17.3 | 6.9 | 24.2 |
+| opaque, `backgroundColor` | 15.7 | 6.5 | 22.3 |
+| `backgroundMaterial: 'acrylic'` | 17.6 | 6.6 | 24.3 |
+| `backgroundMaterial: 'mica'` | 17.5 | 6.6 | 24.1 |
+
+So the cost is "a frame is being produced at 144 Hz", not transparency (which adds ~2 points). An opaque or backdrop-material
+panel would not make the overlay lighter or smoother; the rule stays "idle indicators pulse a few times, then rest".
+The two permissively licensed overlay apps checked (free-cluely, OpenCluely, both Apache-2.0) create their windows the same way
+(`frame: false, transparent: true, alwaysOnTop, setContentProtection(true)`), so swapping to one of them would not change this either.

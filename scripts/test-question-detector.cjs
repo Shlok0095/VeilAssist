@@ -743,12 +743,12 @@ test('wiring: the router applies the detector personal-info verdict', () => {
   assert.match(main, /Do not invent an employer, job, project/)
 })
 
-test('wiring: overlay keeps detector helpers but hard-rejects auto asks', () => {
+test('wiring: overlay keeps detector helpers and gates auto asks on assistAutoTrigger', () => {
   const app = read('renderer', 'overlay', 'App.jsx')
   assert.match(app, /from '\.\.\/shared\/questionDetector'/)
   assert.match(app, /ipc\?\.invoke\('detect-question'/)
-  assert.match(app, /if \(opts\.auto === true\) return/)
-  assert.match(app, /assistAutoTriggerRef\.current = false/)
+  assert.match(app, /const isAuto = opts\.auto === true/)
+  assert.match(app, /if \(!assistAutoTriggerRef\.current\) return false/)
   assert.match(app, /decideAutoAnswerAction\(/)
 })
 
@@ -759,14 +759,14 @@ test('wiring: overlay resets detector state on clear, purge, session change and 
   assert.match(app, /get-store', 'questionDetectionEngine'/)
 })
 
-test('wiring: question-detection settings UI retired with auto-answer', () => {
+test('wiring: question-detection settings UI wired with Auto Answer (BETA)', () => {
   assert.match(read('renderer', 'shared', 'interviewSettings.js'), /export const QUESTION_DETECTION_ENGINES/)
   const settings = read('renderer', 'settings', 'App.jsx')
-  assert.doesNotMatch(settings, /applyQuestionDetectionEngine/)
-  assert.doesNotMatch(settings, /applyAssistAutoTrigger/)
+  assert.match(settings, /applyQuestionDetectionEngine/)
+  assert.match(settings, /applyAssistAutoTrigger/)
   const panel = read('renderer', 'settings', 'DisplaySettingsPanel.jsx')
-  assert.doesNotMatch(panel, /label="Detection engine"/)
-  assert.doesNotMatch(panel, /Auto-answer questions/)
+  assert.match(panel, /label="Detection engine"/)
+  assert.match(panel, /Auto Answer \(BETA\)/)
 })
 
 test('wiring: a finalized transcript segment triggers the AI check at once; the tick path still waits for a pause', () => {
@@ -781,26 +781,26 @@ test('wiring: a finalized transcript segment triggers the AI check at once; the 
   assert.doesNotMatch(app, /detectInFlightRef/, 'the old ad-hoc in-flight flag is gone')
 })
 
-test('wiring: manual asks still send transcript context; auto speech path is disabled', () => {
+test('wiring: manual and auto asks send transcript context when appropriate', () => {
   const app = read('renderer', 'overlay', 'App.jsx')
-  assert.match(app, /const isAutoSpeech = false/)
+  assert.match(app, /const isAutoSpeech = isAuto && assistSource !== 'screen'/)
   assert.match(app, /buildStructuredUserPrompt\(/)
+  assert.match(app, /buildAutoAnswerUserPrompt/)
   assert.match(app, /answeredQuestions: answeredLedgerRef\.current\.list\(\)/)
-  assert.match(app, /if \(opts\.auto === true\) return/)
   assert.match(app, /hasScreen: isVisionAsk \|\| isScreenRead/)
   assert.doesNotMatch(app, /suppressTranscriptUntilRef/)
-  assert.match(app, /askResult\?\.ok === true && isManualAsk[\s\S]{0,40}clearRollingSpeech\(\)/)
+  assert.match(app, /askResult\?\.ok === true && isManualAsk && consumesTranscriptSnapshot\) \{\s*consumeRollingSpeechIds\(snapshotSegmentIds\)/)
   assert.match(app, /clearRollingSpeech\(\)/)
   const main = read('main', 'index.js')
   assert.match(main, /AUTO_SPEECH_TRANSCRIPT_RULES/)
   assert.match(main, /const noScreen = !!_askMeta\?\.noScreen \|\| isAutoSpeechAsk/)
 })
 
-test('wiring: leftover auto-answer scheduler code cannot fire asks', () => {
+test('wiring: auto-answer scheduler can dispatch when assistAutoTrigger is on', () => {
   const app = read('renderer', 'overlay', 'App.jsx')
   assert.match(app, /createTranscriptDetectScheduler\(/)
-  assert.match(app, /if \(opts\.auto === true\) return/)
-  assert.match(app, /assistAutoTriggerRef\.current = false/)
+  assert.match(app, /auto-answer-dispatch/)
+  assert.match(app, /if \(!assistAutoTriggerRef\.current\) return false/)
   assert.match(app, /clipTranscriptTail\(/)
   assert.match(read('main', 'index.js'), /clipTranscriptTail\(/)
 })
@@ -858,7 +858,7 @@ test('screen asks get the question-extraction rules; noisy transcripts get the t
   assert.match(TRANSCRIPT_ERROR_NOTE, /speech recognition/)
 
   const main = read('main', 'index.js')
-  assert.match(main, /if \(isScreenMode\) \{\s*\n\s*fullSystem \+= `\\n\\n---\\n\$\{SCREEN_QUESTION_RULES\}`/)
+  assert.match(main, /if \(screenLed\) \{\s*\n\s*fullSystem \+= `\\n\\n---\\n\$\{SCREEN_QUESTION_RULES\}`/)
   assert.match(main, /fullSystem \+= `\\n\\n---\\n\$\{TRANSCRIPT_ERROR_NOTE\}`/)
 })
 

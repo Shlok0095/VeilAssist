@@ -44,8 +44,8 @@ check(
   ),
 )
 check(
-  'clear only after askResult.ok && isManualAsk',
-  /askResult\?\.ok === true && isManualAsk[\s\S]{0,40}clearRollingSpeech\(\)/.test(overlay),
+  'consume only after askResult.ok && isManualAsk, and only the speech the Ask used',
+  /askResult\?\.ok === true && isManualAsk && consumesTranscriptSnapshot\) \{\s*consumeRollingSpeechIds\(snapshotSegmentIds\)/.test(overlay),
 )
 
 /**

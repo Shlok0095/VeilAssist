@@ -1,5 +1,14 @@
 // Copyright (c) 2026 VeilAssist. All rights reserved.
 
+// better-sqlite3 is built for Electron's ABI, so under plain Node it cannot load. Say so (SKIPPED) instead of failing.
+try {
+  const Database = require('better-sqlite3')
+  new Database(':memory:').close()
+} catch (err) {
+  console.log('SKIPPED: better-sqlite3 cannot load under plain Node (' + String((err && err.message) || err).split('\n')[0].slice(0, 90) + '). Run inside Electron: node_modules/.bin/electron scripts/' + require('path').basename(__filename))
+  process.exit(0)
+}
+
 const { after, test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
@@ -138,6 +147,13 @@ test('clearAll removes both chunk text and vector rows', async (t) => {
 })
 
 test('genuine Hindsight retain/recall is health-gated and bounded', async (t) => {
+  // The client package is not a dependency of this build (External recall is not connected), so there is nothing to test.
+  try {
+    require.resolve('@vectorize-io/hindsight-client')
+  } catch {
+    t.skip('@vectorize-io/hindsight-client is not installed; External recall is not connected in this build')
+    return
+  }
   let retained = 0
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json')

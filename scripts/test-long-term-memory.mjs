@@ -54,9 +54,12 @@ if (!block.includes('LONG-TERM MEMORY')) fail('format block', new Error('missing
 else pass('formatRecallBlock')
 
 const mainSrc = require('fs').readFileSync(path.join(appRoot, 'main', 'index.js'), 'utf8')
-if (mainSrc.includes('longTermMemory.retain') || mainSrc.includes('createLongTermMemoryStore')) {
-  fail('main no longer retains long-term memory', new Error('retain or store still wired'))
-} else pass('main does not retain long-term memory')
+if (!mainSrc.includes('createLongTermMemoryStore')) {
+  fail('main wires long-term memory store', new Error('createLongTermMemoryStore missing'))
+} else pass('main wires createLongTermMemoryStore')
+if (!/finalizeMeetingSession[\s\S]{0,1200}longTermMemory\.retain/.test(mainSrc)) {
+  fail('meeting finalize retains summary', new Error('longTermMemory.retain not in finalizeMeetingSession'))
+} else pass('finalizeMeetingSession calls longTermMemory.retain')
 
 console.log('')
 console.log(`Done: ${passed} passed`)

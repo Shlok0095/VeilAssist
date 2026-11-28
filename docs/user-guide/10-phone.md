@@ -1,6 +1,6 @@
 # Phone companion and mirror
 
-**Settings → Phone** — optional Phone Link (QR companion on your phone) and Android USB screen mirror (scrcpy).
+**Settings → Companion** — optional Phone Link (QR companion on your phone) and Android USB screen mirror (scrcpy).
 
 Desktop Listen, STT, and screen capture stay unchanged unless you opt in below.
 
@@ -10,18 +10,18 @@ Shows live transcript and AI answers on your phone over the same Wi‑Fi network
 
 ### Enable
 
-1. **Settings → Phone → Enable Phone Link** — starts a small LAN server (off by default).
+1. **Settings → Companion → Allow phone connections** — starts a small LAN server (off by default).
 2. A **QR code** appears in Settings.
 3. Scan with your phone browser on the **same Wi‑Fi** as your PC.
 4. Server status shows port and connected phone count.
 
-### Remote microphone
+### Remote mic
 
-**Remote microphone** — phone sends voice to the PC during Listen. Desktop mic is not disabled; both can contribute.
+**Remote mic** — phone sends voice to the PC during Listen. Desktop mic is not disabled; both can contribute.
 
-### Regenerate token
+### New QR code
 
-If you need a new QR/link, use **Regenerate token** in the Phone panel.
+If you need a new QR code and link, press **New QR code** in the Companion panel.
 
 ### Firewall
 
@@ -38,23 +38,23 @@ Mirror your Android device screen on the PC via USB debugging.
 - USB debugging enabled on the phone
 - Device connected by USB
 
-Settings → Phone shows probe status for both tools.
+Under **Android mirror**, **Required tools** says **Ready** or names the missing tool.
 
 ### Start mirror
 
-1. Select device from the dropdown (or leave default if one device).
-2. Click **Start mirror** — a separate window titled “VeilAssist Phone Mirror” opens.
-3. **Stop mirror** when done.
+1. Pick the device under **Android device** (or leave the default if there is only one).
+2. In the **Mirror window** row press **Start**. A separate window titled “VeilAssist Phone Mirror” opens.
+3. Press **Stop** when done.
 
-Or use **Tray → Start / Stop Phone Mirror** without opening Settings.
+Or use **Start Phone Mirror** / **Stop Phone Mirror** in the tray menu without opening Settings.
 
-### Include phone in Ask AI
+### Include in Ask
 
-**Include phone in Ask AI** — when mirror is running, `Ctrl+Enter` can attach an adb screencap alongside the desktop screenshot so the model sees your phone screen too.
+**Include in Ask** — when mirror is running, `Ctrl+Enter` can attach an adb screencap alongside the desktop screenshot so the model sees your phone screen too.
 
-### Max size
+### Max width
 
-Adjust **Max size** to limit mirror resolution for performance.
+Adjust **Max width** to limit mirror resolution for performance.
 
 ## When to use which
 

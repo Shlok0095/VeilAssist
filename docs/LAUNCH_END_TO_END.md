@@ -72,9 +72,6 @@ git push origin v1.0.1
 - [ ] Release notes mention Windows version, API keys (BYOK), and support channel.
 - [ ] SmartScreen / antivirus: expect false positives on new unsigned builds; signing helps.
 
-## 8. Competitors (positioning reference)
+## 8. Positioning reference
 
-- **Cluely** — polished commercial product, installer, calendar-oriented flow, hosted docs.
-- **Pluely** — open distribution model, per-OS downloads, BYOK and optional API keys.
-
-Use them as benchmarks for clarity of download paths and docs, not as a template for claims you cannot substantiate.
+Benchmark against polished commercial meeting assistants for clarity of download paths, installer UX, and docs — not as a template for claims you cannot substantiate.

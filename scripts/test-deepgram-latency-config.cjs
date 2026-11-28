@@ -46,8 +46,10 @@ if (Number(get('utterance_end_ms')) >= DEFAULT_ENDPOINTING_MS + 100) {
 if (get('smart_format') === 'true') pass('smart_format=true (punctuation/cohesion)')
 else fail('smart_format=true')
 
-if (!params.has('no_delay')) pass('no_delay off (avoid premature finals)')
-else fail('no_delay should be off for cohesion', get('no_delay'))
+// no_delay=true (Natively): finals are held until UtteranceEnd by the channel anyway, so it cannot split a turn. Without it,
+// smart_format can hold a number-ending final for up to 3 s of audio, past UtteranceEnd, and it then surfaces in the NEXT turn.
+if (get('no_delay') === 'true') pass('no_delay on (a smart_format final is never held past UtteranceEnd)')
+else fail('no_delay should be on', get('no_delay'))
 
 if (get('encoding') === 'linear16' && get('sample_rate') === '16000') pass('linear16 @ 16kHz')
 else fail('linear16 @ 16kHz')
@@ -71,8 +73,8 @@ if (src.includes('forceFinalize') && !/notifySpeechEnded\(\) \{[^}]*Finalize/.te
   fail('speech-ended does not force Finalize')
 }
 
-if (!/no_delay:\s*'true'/.test(src)) pass('removed no_delay=true')
-else fail('still sets no_delay=true')
+if (/no_delay:\s*'true'/.test(src)) pass('sets no_delay=true')
+else fail('must set no_delay=true')
 
 const failed = results.filter((r) => !r.ok)
 console.log(`\n${results.length - failed.length}/${results.length} passed`)

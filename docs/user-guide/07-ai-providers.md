@@ -4,7 +4,7 @@ VeilAssist uses **bring your own key (BYOK)** for all cloud AI. Configure chat a
 
 ## Chat providers
 
-**Settings → AI Provider:**
+**Settings → AI Providers:**
 
 | Provider | Vision | Best for |
 |----------|--------|----------|
@@ -13,6 +13,7 @@ VeilAssist uses **bring your own key (BYOK)** for all cloud AI. Configure chat a
 | **Anthropic** | Yes | Claude — reasoning + vision |
 | **Google Gemini** | Yes | Gemini Flash / Pro with vision |
 | **NVIDIA NIM** | Yes | Nemotron and Llama VL models on NVIDIA infrastructure |
+| **OpenRouter** | Depends on the model | One key for many hosted models |
 | **DeepSeek** | No | DeepSeek V3 — text only |
 | **Custom (OpenAI-compat)** | Configurable | LiteLLM, Ollama, Azure OpenAI, local `/v1` endpoints |
 
@@ -29,7 +30,7 @@ Keys are stored locally and encrypted with Windows DPAPI when available.
 
 ## Fallback provider
 
-**Settings → AI Provider → Fallback provider** lets you pick a second chat provider that takes over when the active one fails *before it starts answering* — for example NVIDIA returning a 403, a rate limit (429), a server error, or no response in time. It applies to answers and to auto-answer's question check.
+**Settings → AI Providers → Fallback provider** lets you pick a second chat provider that takes over when the active one fails *before it starts answering* — for example NVIDIA returning a 403, a rate limit (429), a server error, or no response in time. It applies to answers.
 
 - Off by default. Only providers with a saved key are listed, and never the active provider.
 - Screen asks only fall back to a **vision-capable** provider; text asks can use any.
@@ -45,17 +46,14 @@ For **Custom** provider:
 2. Paste API key (use a placeholder like `ollama` if the server ignores auth).
 3. Enter model name manually or sync if the server supports listing.
 
-## Response style and language
+## Answer style and language
 
-| Setting | Description |
-|---------|-------------|
-| **Response style** | Brief (summary) or Detailed (markdown formatting) |
-| **Response language** | Optional ISO-style language hint added to the system prompt |
+How answers are written (structure, format, length, language) is set under **Settings → General → Answers**, not here. See [Asking AI](/docs/asking-ai).
 
 ## Vision vs text-only
 
-- **Ask with screen** (`Ctrl+Enter`) requires a vision-capable provider and model.
-- **Ask without screen** (`Ctrl+Shift+Enter`) works with any chat provider including DeepSeek.
+- **Screen / queued screenshots** (`Ctrl+H`, `Ctrl+Shift+H`, or `Ctrl+Shift+Enter` selective capture-and-ask) requires a vision-capable provider and model.
+- **Transcript / follow-up asks** (empty queue, Auto Answer, `Ctrl+4`) work with any chat provider including DeepSeek.
 
 ## STT providers (separate from chat)
 
@@ -65,4 +63,4 @@ Groq and OpenAI chat keys can often double for Whisper STT on the same account; 
 
 ## Onboarding vs full Settings
 
-First-run onboarding offers Groq, OpenAI, and NVIDIA NIM. All seven chat providers are available in **Settings → AI Provider** after onboarding.
+First-run onboarding offers Groq, OpenAI, and NVIDIA NIM. All seven chat providers are available in **Settings → AI Providers** after onboarding.
