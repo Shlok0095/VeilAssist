@@ -1,0 +1,5 @@
+Disputed Auto Answer source blob removed from git history per takedown.
+Former content SHA-256 (claim reference only):
+447EB111924590BD3D6EF0EF3C2D6E00F52CB7BC0BE8C835B3655B89BC7B92D5
+Ship path: lib/veilHitodamaAutoAnswer/ via lib/simpleAutoAnswerEngine.cjs shim.
+veilassist2/ was intentionally left unmodified in this purge pass.
