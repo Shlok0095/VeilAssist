@@ -27,8 +27,9 @@ I confirm that the following have been removed from the publicly available VeilA
 
 **Technical record (9 December 2026):**
 - Remote: https://github.com/Shlok0095/VeilAssist  
-- History rewrite completed locally; force-push of rewritten branches/tags follows this letter’s preparation.  
-- Offline private backup of the pre-rewrite repository was kept locally for counsel only and is not published.
+- History rewrite completed locally; force-push completed for `stag` (tip `2caac3b`), plus `main` / `interviewowned` / `develop`.  
+- GitHub Actions release workflows that republish `latest-stag` were disabled so the deleted release is not recreated by CI.  
+- Offline private backup of the pre-rewrite repository was kept locally for counsel only and is not published (`E:\shadowassist-v2-backup-20261209-221622.bundle`).
 
 ### b. Sales / payment
 
