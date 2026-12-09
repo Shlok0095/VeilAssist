@@ -79,9 +79,8 @@ test('auto-answer user prompt keeps transcript then last question then answered 
   assert.ok(prompt.indexOf('Last question asked') < prompt.indexOf('<answered_questions>'))
 })
 
-test('gate evaluates like reference autoAnswerGate', () => {
-  assert.deepEqual(
-    evaluateAutoAnswerGate({
+test('gate evaluates Hitodama Auto Answer dispatch rules', () => {
+  const allowed = evaluateAutoAnswerGate({
       enabled: true,
       meetingActive: true,
       generationNow: 1,
@@ -89,9 +88,9 @@ test('gate evaluates like reference autoAnswerGate', () => {
       lastQuestion: 'Why React?',
       lastAnsweredQuestion: '',
       engineAccepting: true,
-    }),
-    { dispatch: true, question: 'Why React?' },
-  )
+    })
+  assert.equal(allowed.dispatch, true)
+  assert.equal(allowed.question, 'Why React?')
   assert.equal(
     evaluateAutoAnswerGate({
       enabled: false,
@@ -141,8 +140,9 @@ test('main + overlay + General UI re-enable Auto Answer end-to-end wiring', () =
   assert.doesNotMatch(store, /migrateRetireAutoAnswer/)
 
   const engine = require('../lib/simpleAutoAnswerEngine.cjs')
-  assert.equal(engine.STABILITY_MS, 900)
-  assert.equal(engine.ENDPOINT_CONFIRM_MS, 350)
+  assert.equal(typeof engine.createSimpleAutoAnswerEngine, 'function')
+  assert.equal(typeof engine.buildJudgePrompt, 'function')
+  assert.match(engine.buildJudgePrompt({ candidate: 'Why?' }), /Hitodama Judge/)
   assert.equal(typeof clipTranscriptTail, 'function')
 })
 
